@@ -85,24 +85,32 @@ class AuthRepositoryImpl implements AuthRepository {
     return refined;
   }
 
-  /// Mensagens do login por `code` (guia fiscal v2.3 §6.4) — nunca pelo
+  /// Texto do 401 sem corpo (backend antigo). O backend atual manda o seu
+  /// próprio texto, com os números da política de bloqueio.
+  static const _credenciaisInvalidas =
+      'Código de login ou senha inválidos. Após várias tentativas o acesso '
+      'fica bloqueado por alguns minutos; use "Esqueci minha senha" se '
+      'precisar.';
+
+  /// Mensagens do login por `code` (guia fiscal v2.4 §6.4) — nunca pelo
   /// texto. O `code` é preservado para quem quiser rotear.
   Failure _refineLoginFailure(Failure f) {
     // Backend anterior ao v2.3: 401 sem corpo. No login, 401 nunca é sessão.
     if (f is NetworkFailure && f.statusCode == 401) {
       return const BusinessRuleFailure(
-        'Código de login ou senha inválidos.',
+        _credenciaisInvalidas,
         code: FailureCodes.credenciaisInvalidas,
       );
     }
     if (f is! BusinessRuleFailure) return f;
     final mensagem = switch (f.code) {
-      FailureCodes.credenciaisInvalidas => 'Código de login ou senha inválidos.',
+      // Cobre também a conta travada por tentativas (v2.4). O texto do
+      // backend cita a política (ex.: 5 tentativas → 15 min), que é
+      // configuração dele: exibimos o texto, decidimos pelo `code`.
+      FailureCodes.credenciaisInvalidas =>
+        f.message.trim().isEmpty ? _credenciaisInvalidas : f.message,
       FailureCodes.contaBloqueada =>
         'Conta bloqueada. Procure o administrador.',
-      FailureCodes.contaBloqueadaTemporariamente =>
-        'Conta bloqueada temporariamente por excesso de tentativas. Tente '
-            'mais tarde ou redefina a senha.',
       FailureCodes.semTenantAtivo =>
         'Seu usuário não tem vínculo ativo com esta loja. Procure o '
             'administrador.',

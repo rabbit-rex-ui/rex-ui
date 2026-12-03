@@ -14,6 +14,12 @@ import 'package:rabbit_pdv/features/auth/data/dto/login_dtos.dart';
 /// reenviar só repetiria a tentativa falha (e aproximaria o bloqueio da conta
 /// por tentativas).
 ///
+/// Requisições marcadas com `extra['skipAuth'] == true` (use
+/// `ApiClient.anonima()`) são ANÔNIMAS: saem sem `Authorization` — mesmo que
+/// haja token em memória — e um 401 nelas nunca dispara refresh nem bloqueio
+/// de sessão. Ex.: a ativação do terminal, cuja autorização é o próprio
+/// token de ativação.
+///
 /// Exceção: requisições marcadas com `extra['skipAuthRefresh'] == true` NÃO
 /// passam pelo refresh. São os endpoints de step-up de supervisor (fechamento
 /// com divergência, anulação de item), onde o 401 significa "credencial de
@@ -38,9 +44,13 @@ class AuthInterceptor extends QueuedInterceptor {
   static bool _isAuthEndpoint(String path) =>
       path.contains('/auth/login') || path.contains('/auth/refresh');
 
+  static bool _ehAnonima(RequestOptions o) => o.extra['skipAuth'] == true;
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    if (!_isAuthEndpoint(options.path)) {
+    if (_ehAnonima(options)) {
+      options.headers.remove('Authorization');
+    } else if (!_isAuthEndpoint(options.path)) {
       final t = _tokens.accessToken;
       if (t != null && t.isNotEmpty) {
         options.headers['Authorization'] = 'Bearer $t';
@@ -57,8 +67,14 @@ class AuthInterceptor extends QueuedInterceptor {
     final jaTentou = err.requestOptions.extra['__retried'] == true;
     // Opt-in por request: pula o refresh nos fluxos de step-up de supervisor.
     final pulaRefresh = err.requestOptions.extra['skipAuthRefresh'] == true;
+    final anonima = _ehAnonima(err.requestOptions);
 
-    if (!sessaoExpirada || isAuth || jaTentou || pulaRefresh || _semRefreshToken()) {
+    if (!sessaoExpirada ||
+        isAuth ||
+        jaTentou ||
+        pulaRefresh ||
+        anonima ||
+        _semRefreshToken()) {
       return handler.next(err);
     }
 

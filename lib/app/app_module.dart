@@ -3,6 +3,7 @@ import 'package:rabbit_pdv/core/auth/trusted_device_store.dart';
 import 'package:rabbit_pdv/core/core_module.dart';
 import 'package:rabbit_pdv/core/network/api_client.dart';
 import 'package:rabbit_pdv/core/network/token_store.dart';
+import 'package:rabbit_pdv/core/security/terminal_certificate_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_context_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_key_store.dart';
 import 'package:rabbit_pdv/features/auth/data/recuperacao_senha_repository.dart';
@@ -76,6 +77,8 @@ class AppModule extends Module {
         i.get<DeviceActivationRepository>(),
         i.get<TerminalKeyStore>(),
         i.get<TerminalContextStore>(),
+        i.get<TerminalCertificateStore>(),
+        i.get<TokenStore>(),
       ),
     );
     i.add<RevogarTerminalController>(
@@ -83,6 +86,7 @@ class AppModule extends Module {
         i.get<DeviceEnrollmentRepository>(),
         i.get<TerminalContextStore>(),
         i.get<TerminalKeyStore>(),
+        i.get<TerminalCertificateStore>(),
       ),
     );
     i.addSingleton<RecuperacaoSenhaRepository>(

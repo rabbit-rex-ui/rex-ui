@@ -22,6 +22,7 @@ class ApiClient {
     required TrustedDeviceStore trustedDevices,
     required RelogioServidor relogio,
     required VoidCallback onSessionExpired,
+    String? Function()? terminalIdAtual,
     Duration connectTimeout = const Duration(seconds: 5),
     Duration receiveTimeout = const Duration(seconds: 15),
   }) {
@@ -35,12 +36,13 @@ class ApiClient {
 
     // Dio cru só pra refresh + replay: NÃO tem AuthInterceptor
     // (evita o laço 401 → refresh → 401).
-    final refreshDio = Dio(base)..interceptors.add(TenantInterceptor());
+    final refreshDio = Dio(base)
+      ..interceptors.add(TenantInterceptor(terminalIdAtual: terminalIdAtual));
 
     _dio = Dio(base);
     _dio.interceptors.addAll([
       RelogioServidorInterceptor(relogio),
-      TenantInterceptor(),
+      TenantInterceptor(terminalIdAtual: terminalIdAtual),
       TrustedDeviceInterceptor(trustedDevices, tokens),
       AuthInterceptor(
         tokens: tokens,
@@ -106,6 +108,12 @@ class ApiClient {
 
   static Options idempotent(String key) =>
       Options(headers: {'Idempotency-Key': key});
+
+  /// Requisição ANÔNIMA: sai sem `Authorization` e não dispara refresh em
+  /// 401 (ver [AuthInterceptor]). Para rotas `permitAll` em que um token
+  /// esquecido em memória só atrapalha — ex.: `POST /devices/activate`, onde
+  /// um Bearer expirado vira 401 antes da ativação (respostas mTLS v1 §5).
+  static Options anonima() => Options(extra: const {'skipAuth': true});
 }
 
 // ─── Mapeamento DioException → Failure ───
@@ -143,9 +151,12 @@ Failure _mapStatus(Response<dynamic> res) {
 
   switch (status) {
     case 400:
+      // Preserva o `code` (ex.: `device_key_invalid` na ativação) para o
+      // repositório rotear sem depender do texto do detail.
       return ValidationFailure(
         pd.detail ?? 'Dados inválidos.',
         fieldErrors: _fieldErrors(body),
+        code: pd.code ?? _codeFromType(pd.type),
       );
     case 401:
       // Sessão: token ausente/inválido/expirado — `code: nao_autenticado`

@@ -66,13 +66,16 @@ class TerminalContextStore {
     );
   }
 
+  /// Grava e SÓ DEPOIS atualiza o cache: se a gravação falhar, o terminal
+  /// não aparece como ativado na memória sem estar no disco. Na ativação,
+  /// este é o último passo — o contexto é o marcador de "ativação concluída".
   Future<void> salvar(TerminalContext ctx) async {
-    _cache = ctx;
     await _storage.write(key: _key, value: json.encode(ctx.toJson()));
+    _cache = ctx;
   }
 
   Future<void> limpar() async {
-    _cache = null;
     await _storage.delete(key: _key);
+    _cache = null;
   }
 }

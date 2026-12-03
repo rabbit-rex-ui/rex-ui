@@ -12,6 +12,7 @@ import 'package:rabbit_pdv/features/auth/data/auth_me_repository.dart';
 import 'package:rabbit_pdv/features/auth/data/auth_repository_impl.dart';
 import 'package:rabbit_pdv/features/auth/domain/auth_repository.dart';
 import 'package:rabbit_pdv/core/security/dev_terminal_key_store.dart';
+import 'package:rabbit_pdv/core/security/terminal_certificate_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_context_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_key_store.dart';
 import 'package:rabbit_pdv/features/auth/domain/sessao_atual.dart';
@@ -25,6 +26,7 @@ class CoreModule extends Module {
     i.addSingleton<TrustedDeviceStore>(() => TrustedDeviceStore());
 
     i.addSingleton<TerminalContextStore>(() => TerminalContextStore());
+    i.addSingleton<TerminalCertificateStore>(() => TerminalCertificateStore());
     // ⚠️ Trocar por CngTerminalKeyStore antes de release.
     i.addSingleton<TerminalKeyStore>(() => DevTerminalKeyStore());
 
@@ -40,6 +42,8 @@ class CoreModule extends Module {
         trustedDevices: i.get<TrustedDeviceStore>(),
         relogio: i.get<RelogioServidor>(),
         onSessionExpired: () => i.get<LockController>().lock(),
+        // D8: deviceId do terminal ativado em X-Terminal-Id (rastreabilidade).
+        terminalIdAtual: () => i.get<TerminalContextStore>().atual?.deviceId,
       ),
     );
 

@@ -27,6 +27,8 @@ class _AtivarTerminalPageState extends State<AtivarTerminalPage> {
 
   @override
   void dispose() {
+    // `i.add` (factory): cada página recebe o próprio controller e o descarta.
+    _ctrl.dispose();
     _tokenCtrl.dispose();
     _focus.dispose();
     super.dispose();

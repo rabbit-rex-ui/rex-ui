@@ -18,14 +18,21 @@ class NotFoundFailure extends Failure {
 
 class ValidationFailure extends Failure {
   final Map<String, String> fieldErrors;
+
+  /// `code` do ProblemDetail do 400, quando o servidor envia (ex.:
+  /// `device_key_invalid`, `requisicao_invalida`, `json_invalido`). `null`
+  /// em validações locais e em 400 sem `code` nem `type` reconhecível.
+  final String? code;
+
   const ValidationFailure(
     super.message, {
     this.fieldErrors = const {},
+    this.code,
     super.cause,
   });
 
   @override
-  List<Object?> get props => [...super.props, fieldErrors];
+  List<Object?> get props => [...super.props, fieldErrors, code];
 }
 
 class NetworkFailure extends Failure {

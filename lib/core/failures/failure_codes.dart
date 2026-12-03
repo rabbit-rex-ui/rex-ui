@@ -28,20 +28,57 @@ abstract final class FailureCodes {
   static const naoAutenticado = 'nao_autenticado';
   static const acessoNegado = 'acesso_negado'; // 403: papel sem a permissão
 
-  // ── Login e sessão (/auth), guia fiscal v2.3 §6.4. `code` LITERAL. ──
-  /// 401 no login (login ou senha errados) e na troca de senha (senha atual
-  /// errada). NÃO é sessão expirada.
+  // ── Login e sessão (/auth), guia fiscal v2.4 §6.4. `code` LITERAL. ──
+  /// 401 no login: login ou senha errados, login inexistente E conta travada
+  /// por tentativas — sem distinção, de propósito (dizer "bloqueada" só para
+  /// a senha certa revelaria a senha). Também a senha atual errada na troca
+  /// de senha. NÃO é sessão expirada.
   static const credenciaisInvalidas = 'credenciais_invalidas';
-  static const contaBloqueada = 'conta_bloqueada'; // 403: pelo administrador
-  static const contaBloqueadaTemporariamente =
-      'conta_bloqueada_temporariamente'; // 403: excesso de tentativas
+
+  /// 403: bloqueio pelo administrador (só aparece com a senha certa). O antigo
+  /// `conta_bloqueada_temporariamente` deixou de existir na v2.4.
+  static const contaBloqueada = 'conta_bloqueada';
   static const semTenantAtivo = 'sem_tenant_ativo'; // 403: sem vínculo
   static const refreshInvalido = 'refresh_invalido'; // 401 no /auth/refresh
 
-  // ── Ativação de terminal (POST /devices/activate) — 409 com `type` URN;
-  //    roteie pelo `code` literal. ──
+  // ── Ativação de terminal (POST /devices/activate) — respostas do backend,
+  //    ativação mTLS v1 §4. `code` LITERAL do corpo. Os erros próprios da
+  //    ativação usam `type` URN (`urn:rex:device-enroll:…`), que NÃO vira
+  //    code pelo sufixo — roteie sempre pelo `code`. ──
+  /// 404: token inexistente, já usado OU expirado (colapsados de propósito,
+  /// anti-enumeração). Não existe 410. O `ApiClient` entrega 404 como
+  /// `NotFoundFailure`; o repositório da ativação o converte neste code.
+  static const enrollmentInvalid = 'enrollment_invalid';
+
+  /// 409: o caixa já tem terminal ativo. O token NÃO é consumido — depois de
+  /// revogar o terminal antigo, dá para repetir com o mesmo token (30 min).
   static const registerAlreadyActive = 'register_already_active';
+
+  /// 409: a chave já foi registrada para outro terminal (bloqueio permanente
+  /// da fingerprint). Token não consumido. Exige chave nova.
   static const deviceFingerprintConflict = 'device_fingerprint_conflict';
+
+  /// 400: qualquer problema de CSR (malformado, assinatura, algoritmo, recusa
+  /// da CA) — não se distinguem por code; o `detail` é só para o log.
+  static const deviceKeyInvalid = 'device_key_invalid';
+
+  /// 400: `csrPem`/`enrollmentToken` ausente ou acima do tamanho.
+  static const requisicaoInvalida = 'requisicao_invalida';
+
+  /// 400: corpo que não é JSON válido.
+  static const jsonInvalido = 'json_invalido';
+
+  /// 503: CA indisponível. Seguro repetir com o MESMO token (a assinatura
+  /// acontece antes de consumi-lo). O `ApiClient` entrega 503 como
+  /// `NetworkFailure(statusCode: 503)`; o repositório o converte neste code.
+  static const certificateAuthorityUnavailable =
+      'certificate_authority_unavailable';
+
+  /// LOCAL (não vem do backend): a resposta 201 da ativação não passou na
+  /// conferência do front — fingerprint diferente da chave local, certificado
+  /// de outra chave, cadeia que não emitiu o certificado ou PEM ilegível.
+  /// Nada é gravado.
+  static const ativacaoRespostaInvalida = 'ATIVACAO_RESPOSTA_INVALIDA';
 
   // ── Assumir caixa (cx.takeover) — contrato §8. `code` LITERAL do corpo de
   //    erro tipado (NÃO normalizar para UPPER_SNAKE). ──
