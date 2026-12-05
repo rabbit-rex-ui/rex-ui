@@ -13,8 +13,8 @@ import 'package:dio/dio.dart';
 /// pelo JWT (claim tenant_id) — mandar tenant fixo do cliente quebra o login
 /// quando o usuário não pertence àquele tenant (guia §1.1).
 ///
-/// X-Actor-Id também não entra aqui — só o cancelamento de venda usa, setado
-/// por requisição no VendasRepository.cancelar.
+/// X-Actor-Id também não: é só do perfil dev do backend e nunca vai em
+/// produção (guia de integração, "Padrões gerais").
 class TenantInterceptor extends Interceptor {
   TenantInterceptor({String? Function()? terminalIdAtual})
     : _terminalIdAtual = terminalIdAtual;

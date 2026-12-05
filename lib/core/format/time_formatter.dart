@@ -16,6 +16,14 @@ class TimeFormatter {
     return '$h:$m';
   }
 
+  /// Quanto esperar, para mensagens: `em 40 s`, `em 3 min`, `em instantes`.
+  /// Ex.: o `Retry-After` de um 429 ou 503.
+  static String espera(Duration? d) {
+    if (d == null || d <= Duration.zero) return 'em instantes';
+    if (d.inSeconds < 60) return 'em ${d.inSeconds} s';
+    return 'em ${(d.inSeconds / 60).ceil()} min';
+  }
+
   /// `dd/MM/yyyy HH:mm`. Ex.: carimbos de eventos e de notas fiscais.
   static String dataHora(DateTime dt) {
     final d = dt.day.toString().padLeft(2, '0');

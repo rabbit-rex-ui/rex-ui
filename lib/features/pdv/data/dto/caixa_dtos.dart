@@ -1,4 +1,5 @@
 import 'package:rabbit_pdv/core/json/json_read.dart';
+import 'package:rabbit_pdv/core/json/valores_api.dart';
 
 class AbrirCaixaRequest {
   const AbrirCaixaRequest({
@@ -13,7 +14,7 @@ class AbrirCaixaRequest {
   Map<String, dynamic> toJson() => {
     'cashRegisterId': cashRegisterId,
     'openedBy': openedBy,
-    'openingFloat': double.parse(openingFloat.toStringAsFixed(2)),
+    'openingFloat': ValoresApi.dinheiro(openingFloat),
   };
 }
 
@@ -44,8 +45,7 @@ class FecharCaixaRequest {
       (supervisorPassword?.isNotEmpty ?? false);
 
   Map<String, dynamic> toJson() => {
-    if (countedCash != null)
-      'countedCash': double.parse(countedCash!.toStringAsFixed(2)),
+    if (countedCash != null) 'countedCash': ValoresApi.dinheiro(countedCash!),
     'blindClose': blindClose,
     if (notes != null && notes!.isNotEmpty) 'notes': notes,
     if (justificationNote != null && justificationNote!.isNotEmpty)

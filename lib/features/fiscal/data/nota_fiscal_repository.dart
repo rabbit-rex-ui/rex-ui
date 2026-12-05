@@ -14,8 +14,10 @@ import 'package:rabbit_pdv/features/fiscal/data/dto/nota_fiscal_response.dart';
 /// método por endpoint.
 ///
 /// Roteamento de erros (códigos em `FailureCodes`): 409/422 viram
-/// `BusinessRuleFailure` com o sufixo do `type`; 503
-/// (`provedor-fiscal-indisponivel`) vira `NetworkFailure(statusCode: 503)`.
+/// `BusinessRuleFailure` com o sufixo do `type`. O 503 vira
+/// `NetworkFailure(statusCode: 503)` com `code` e `retryAfter`: em emitir,
+/// consultar e cancelar, `PROVEDOR_FISCAL_SEM_COTA` (nada foi enviado) ou
+/// `PROVEDOR_FISCAL_INDISPONIVEL` (resultado pode ser incerto).
 abstract interface class NotaFiscalRepository {
   /// GET /fis/notas/{id} — detalhe e polling. Requer `fis.invoice.view`.
   Future<Result<NotaFiscalResponse, Failure>> buscar(String notaId);
@@ -44,7 +46,8 @@ abstract interface class NotaFiscalRepository {
 
   /// POST /fis/notas/{id}/cancelar — síncrono: o 200 já traz a nota
   /// CANCELLED, e repetir sobre nota cancelada também dá 200 (idempotente).
-  /// 503 = resultado incerto (guia §8.4). Requer `fis.invoice.cancel`.
+  /// 503 indisponível = resultado incerto (guia §8.4); 503 sem cota = nada
+  /// foi enviado, a nota continua autorizada. Requer `fis.invoice.cancel`.
   Future<Result<NotaFiscalResponse, Failure>> cancelar(
     String notaId,
     CancelarNotaRequest request, {

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -159,18 +160,18 @@ Failure _mapStatus(Response<dynamic> res) {
         code: pd.code ?? _codeFromType(pd.type),
       );
     case 401:
-      // Sessão: token ausente/inválido/expirado — `code: nao_autenticado`
-      // (problem+json desde o backend M7) ou sem corpo (legado). O
+      // Sessão: token ausente/inválido/expirado (`nao_autenticado`), refresh
+      // vencido/reusado (`refresh_invalido`) ou sem corpo (legado). O
       // AuthInterceptor já tentou o refresh; a UI trata como sessão expirada.
       // Qualquer OUTRO `code` em 401 é credencial errada, não sessão:
       // `credenciais_invalidas` (login, troca de senha) ou
       // `stepup-invalid-credential` (supervisor no fechamento/anulação).
       // Preservamos o `code` para o repo rotear.
       final code401 = pd.code;
-      if (code401 == null || code401 == FailureCodes.naoAutenticado) {
-        return const NetworkFailure('Sessão expirada.', statusCode: 401);
+      if (code401 != null && !FailureCodes.ehSessaoInvalida(code401)) {
+        return BusinessRuleFailure(msg, code: code401, details: pd.extras);
       }
-      return BusinessRuleFailure(msg, code: code401, details: pd.extras);
+      return NetworkFailure('Sessão expirada.', statusCode: 401, code: code401);
     case 403:
       return BusinessRuleFailure(
         msg,
@@ -196,9 +197,21 @@ Failure _mapStatus(Response<dynamic> res) {
     case 429:
       final wait = _retryAfter(res);
       final extra = wait == null ? '' : ' Aguarde ${wait.inSeconds}s.';
-      return NetworkFailure('Muitas tentativas.$extra', statusCode: 429);
+      return NetworkFailure(
+        'Muitas tentativas.$extra',
+        statusCode: 429,
+        code: pd.code ?? _codeFromType(pd.type),
+        retryAfter: wait,
+      );
     default:
-      return NetworkFailure(msg, statusCode: status);
+      // 5xx e o resto: "tente depois". O `code` separa casos do mesmo status
+      // (503 da Focus: sem cota × indisponível) e o `Retry-After` diz quando.
+      return NetworkFailure(
+        msg,
+        statusCode: status,
+        code: pd.code ?? _codeFromType(pd.type),
+        retryAfter: _retryAfter(res),
+      );
   }
 }
 
@@ -247,9 +260,35 @@ String? _codeFromType(String? type) {
   return seg.toUpperCase().replaceAll('-', '_');
 }
 
+/// `Retry-After` em segundos (`120`) ou como data HTTP
+/// (`Wed, 03 Dec 2026 13:00:00 GMT`, RFC 9110 §10.2.3). A data é comparada
+/// com o `Date` da própria resposta, para não depender do relógio do
+/// terminal. Ausente ou ilegível → `null`.
 Duration? _retryAfter(Response<dynamic> res) {
-  final s = int.tryParse(res.headers.value('retry-after') ?? '');
-  return s == null ? null : Duration(seconds: s);
+  final valor = res.headers.value('retry-after')?.trim();
+  if (valor == null || valor.isEmpty) return null;
+
+  final segundos = int.tryParse(valor);
+  if (segundos != null) {
+    return segundos < 0 ? null : Duration(seconds: segundos);
+  }
+
+  final ate = _dataHttp(valor);
+  if (ate == null) return null;
+  final agora = _dataHttp(res.headers.value('date')) ?? DateTime.now().toUtc();
+  final espera = ate.difference(agora);
+  return espera.isNegative ? Duration.zero : espera;
+}
+
+DateTime? _dataHttp(String? valor) {
+  if (valor == null) return null;
+  try {
+    return HttpDate.parse(valor);
+  } on HttpException {
+    return null;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Membros padrão do ProblemDetail; o resto vai para `extras`.
@@ -283,7 +322,9 @@ _ProblemDetail _problemDetail(dynamic data) {
       },
     );
   }
-  if (data is String && data.isNotEmpty) {
+  // Texto puro vira a mensagem; HTML não. Página de erro do nginx (413, 502,
+  // 504…) não é mensagem para o operador — cai no texto genérico.
+  if (data is String && data.isNotEmpty && !data.trimLeft().startsWith('<')) {
     return (
       type: null,
       title: null,

@@ -1,4 +1,6 @@
 import 'package:equatable/equatable.dart';
+import 'package:rabbit_pdv/core/json/json_read.dart';
+import 'package:rabbit_pdv/core/json/valores_api.dart';
 
 /// Motivo da tomada de posse (custódia A→B).
 enum CxTakeoverReason {
@@ -80,7 +82,9 @@ class AssumirCaixaRequest extends Equatable {
     };
     // Omitimos nulos: countedCash NÃO pode ir quando cashVerified=false (400).
     if (reasonNote != null) map['reasonNote'] = reasonNote;
-    if (countedCash != null) map['countedCash'] = countedCash;
+    if (countedCash != null) {
+      map['countedCash'] = ValoresApi.dinheiro(countedCash!);
+    }
     if (justificationNote != null) map['justificationNote'] = justificationNote;
     if (cartRef != null) map['cartRef'] = cartRef;
     if (clientReportedAt != null) {
@@ -146,10 +150,10 @@ class AssumirCaixaResponse extends Equatable {
       assumedByEmployeeId: j['assumedByEmployeeId'] as String,
       assumedAt: DateTime.parse(j['assumedAt'] as String).toUtc().toLocal(),
       cashVerified: j['cashVerified'] as bool,
-      expectedCashSnapshot: _d(j['expectedCashSnapshot']),
+      expectedCashSnapshot: JsonRead.decimal(j['expectedCashSnapshot']),
       idempotent: j['idempotent'] as bool,
-      countedCash: (j['countedCash'] as num?)?.toDouble(),
-      cashVariance: (j['cashVariance'] as num?)?.toDouble(),
+      countedCash: JsonRead.decimalOrNull(j['countedCash']),
+      cashVariance: JsonRead.decimalOrNull(j['cashVariance']),
     );
   }
 
@@ -170,10 +174,4 @@ class AssumirCaixaResponse extends Equatable {
     countedCash,
     cashVariance,
   ];
-}
-
-double _d(dynamic v) {
-  if (v == null) return 0;
-  if (v is num) return v.toDouble();
-  return double.tryParse(v.toString()) ?? 0;
 }

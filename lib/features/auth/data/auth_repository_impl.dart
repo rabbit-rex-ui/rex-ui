@@ -10,14 +10,28 @@ import 'package:rabbit_pdv/features/auth/domain/auth_repository.dart';
 import 'package:rabbit_pdv/features/auth/domain/auth_session.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
-  AuthRepositoryImpl(this._api, this._tokens);
+  /// [tenantDoTerminal] devolve a loja do terminal ativado, ou `null` quando
+  /// o terminal ainda não foi ativado (o gestor entra para provisionar).
+  AuthRepositoryImpl(
+    this._api,
+    this._tokens, {
+    required Future<String?> Function() tenantDoTerminal,
+  }) : _tenantDoTerminal = tenantDoTerminal;
+
   final ApiClient _api;
   final TokenStore _tokens;
+  final Future<String?> Function() _tenantDoTerminal;
 
+  /// Num terminal ativado, o token sai sempre para a loja dele. Um usuário de
+  /// várias lojas sem vínculo com esta recebe `403 sem_tenant_ativo`
+  /// (respostas de integração v1 §2.1).
   @override
   Future<Result<AuthSession, Failure>> login(LoginRequest request) async {
+    final corpo = request.tenantId != null
+        ? request
+        : request.paraLoja(await _tenantDoTerminal());
     final result = await _api.send<LoginResponse>(
-      (dio) => dio.post('/auth/login', data: request.toJson()),
+      (dio) => dio.post('/auth/login', data: corpo.toJson()),
       decode: (data) => LoginResponse.fromJson(data as Map<String, dynamic>),
     );
 

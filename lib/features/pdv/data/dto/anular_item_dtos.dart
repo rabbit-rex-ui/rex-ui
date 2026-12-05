@@ -1,3 +1,5 @@
+import 'package:rabbit_pdv/core/json/valores_api.dart';
+
 /// DTOs da anulação de item (liberação de fiscal/gerente).
 /// Contrato: POST /pdv/itens/anular. `money` em double (convenção do projeto).
 ///
@@ -62,9 +64,9 @@ class AnularItemRequest {
     'productId': productId,
     'sku': sku,
     'productName': productName,
-    'quantity': quantity,
-    'unitPrice': unitPrice,
-    'lineDiscountAmount': lineDiscountAmount,
+    'quantity': ValoresApi.quantidade(quantity),
+    'unitPrice': ValoresApi.dinheiro(unitPrice),
+    'lineDiscountAmount': ValoresApi.dinheiro(lineDiscountAmount),
     'reasonCategory': reasonCategory,
     'reasonNote': reasonNote,
     if (clientReportedAt != null) 'clientReportedAt': clientReportedAt,

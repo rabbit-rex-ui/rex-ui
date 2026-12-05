@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'package:equatable/equatable.dart';
+import 'package:rabbit_pdv/core/auth/jwt_decoder.dart';
 
 /// Sessão em memória do operador, derivada do access token.
 /// Decodificada SOMENTE para adaptar a UI — nunca para segurança (guia §2.3).
@@ -34,7 +34,7 @@ class AuthSession extends Equatable {
     String? tenantId,
     bool passwordMustChange = false,
   }) {
-    final claims = _decodeJwtPayload(accessToken);
+    final claims = _claims(accessToken);
     final exp = claims['exp'];
     return AuthSession(
       accessToken: accessToken,
@@ -53,18 +53,16 @@ class AuthSession extends Equatable {
     );
   }
 
-  static Map<String, dynamic> _decodeJwtPayload(String token) {
-    final parts = token.split('.');
-    if (parts.length != 3) return const {};
-    var payload = parts[1].replaceAll('-', '+').replaceAll('_', '/');
-    switch (payload.length % 4) {
-      case 2:
-        payload += '==';
-      case 3:
-        payload += '=';
+  /// Claims do token, ou vazio se ele não for um JWT legível: a sessão
+  /// degrada (sem permissões), mas não derruba o login.
+  static Map<String, dynamic> _claims(String token) {
+    try {
+      return decodeJwtPayload(token);
+    } on FormatException {
+      return const {};
+    } on TypeError {
+      return const {}; // payload que não é objeto JSON
     }
-    final map = json.decode(utf8.decode(base64.decode(payload)));
-    return map is Map<String, dynamic> ? map : const {};
   }
 
   @override

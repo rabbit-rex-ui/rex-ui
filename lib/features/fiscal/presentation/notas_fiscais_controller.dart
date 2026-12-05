@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:rabbit_pdv/core/failures/failure.dart';
 import 'package:rabbit_pdv/core/failures/failure_codes.dart';
+import 'package:rabbit_pdv/core/format/time_formatter.dart';
 import 'package:rabbit_pdv/core/result/result.dart';
 import 'package:rabbit_pdv/features/fiscal/data/dto/cancelar_nota_request.dart';
 import 'package:rabbit_pdv/features/fiscal/data/dto/nota_fiscal_response.dart';
@@ -385,6 +386,20 @@ class NotasFiscaisController extends ChangeNotifier {
   }
 
   AvisoFiscal _avisoDeRede(NetworkFailure f, NotaAcao acao) {
+    // Cota da Focus esgotada: nada foi enviado à SEFAZ, então não há
+    // resultado incerto. Aviso sem alarme, com o tempo de espera.
+    if (f.code == FailureCodes.provedorFiscalSemCota) {
+      final espera = TimeFormatter.espera(f.retryAfter);
+      return AvisoFiscal.info(
+        acao == NotaAcao.cancelar
+            ? 'O cancelamento não foi enviado: o limite de uso do provedor '
+                  'fiscal foi atingido. A nota continua autorizada. Tente de '
+                  'novo $espera.'
+            : 'Nada foi enviado à SEFAZ: o limite de uso do provedor fiscal '
+                  'foi atingido. Tente de novo $espera.',
+      );
+    }
+
     final provedorFora = f.statusCode == 503;
     if (acao == NotaAcao.cancelar) {
       // Resultado incerto (guia §8.4): não sabemos se a SEFAZ cancelou.

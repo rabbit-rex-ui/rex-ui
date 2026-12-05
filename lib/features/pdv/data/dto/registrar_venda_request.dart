@@ -1,3 +1,5 @@
+import 'package:rabbit_pdv/core/json/valores_api.dart';
+
 /// Métodos aceitos pelo backend (guia §5.4).
 enum PaymentMethodType {
   cash('CASH'),
@@ -43,7 +45,7 @@ class RegistrarVendaRequest {
     'customerId': customerId,
     'customerDoc': customerDoc,
     'customerName': customerName,
-    'headerDiscount': _money(headerDiscount),
+    'headerDiscount': ValoresApi.dinheiroOuNulo(headerDiscount),
     'itens': itens.map((e) => e.toJson()).toList(),
     'pagamentos': pagamentos.map((e) => e.toJson()).toList(),
   });
@@ -69,9 +71,9 @@ class VendaItemDto {
   Map<String, dynamic> toJson() => _stripNulls({
     'produtoId': produtoId,
     'warehouseId': warehouseId,
-    'quantidade': quantidade,
-    'lineDiscountAmount': _money(lineDiscountAmount),
-    'unitCostOverride': _money(unitCostOverride),
+    'quantidade': ValoresApi.quantidade(quantidade),
+    'lineDiscountAmount': ValoresApi.dinheiroOuNulo(lineDiscountAmount),
+    'unitCostOverride': ValoresApi.dinheiroOuNulo(unitCostOverride),
     'overrideReason': overrideReason,
   });
 }
@@ -103,7 +105,7 @@ class VendaPagamentoDto {
 
   Map<String, dynamic> toJson() => _stripNulls({
     'methodType': methodType.wire,
-    'amount': _money(amount),
+    'amount': ValoresApi.dinheiro(amount),
     'cardAuthCode': cardAuthCode,
     'cardBrand': cardBrand,
     'cardLast4': cardLast4,
@@ -116,9 +118,5 @@ class VendaPagamentoDto {
 }
 
 // ── helpers ──
-// Dinheiro arredondado a 2 casas no boundary. O backend é a fonte de verdade
-// de totais/troco (§3.4); aqui só transportamos o valor para a nota.
-num? _money(double? v) => v == null ? null : double.parse(v.toStringAsFixed(2));
-
 Map<String, dynamic> _stripNulls(Map<String, dynamic> m) =>
     m..removeWhere((_, v) => v == null);

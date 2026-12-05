@@ -41,37 +41,49 @@ class RegistrarVendaResponse {
 
 enum NivelTeto { verde, amarelo, vermelho, desconhecido }
 
+/// Situação do caixa diante do teto de sangria. Vem na resposta de venda e de
+/// movimento; ausente quando o caixa não tem teto ou sessão (guia de
+/// integração, "Teto de sangria").
 class CashCeilingStatus {
   const CashCeilingStatus({
     required this.nivel,
     this.mode,
     this.ceiling,
     this.currentCash,
+    this.minutosParaTeto,
+    this.taxaCashPorMinuto,
+    this.avisoPreventivo = false,
   });
 
   final NivelTeto nivel;
-  final String? mode; // EXPRESS / IMMEDIATE (string livre — não bloqueia)
+  final String? mode; // EXPRESS (avisa) / IMMEDIATE (bloqueia)
   final double? ceiling;
   final double? currentCash;
+
+  /// Previsão de quando o teto será atingido. Ausente quando o backend não
+  /// consegue estimar.
+  final double? minutosParaTeto;
+  final double? taxaCashPorMinuto;
+
+  /// A previsão ficou abaixo do limiar: sugerir a sangria antes do teto.
+  final bool avisoPreventivo;
 
   /// Exibir indicador a partir do amarelo (decisão de UX, §6.1).
   bool get exibeAlerta =>
       nivel == NivelTeto.amarelo || nivel == NivelTeto.vermelho;
 
-  /// Aceita objeto `{nivel,...}` OU string `"VERDE"` OU null. As fontes
-  /// (Swagger vs doc) divergem; toleramos ambos.
-  static CashCeilingStatus? tryParse(dynamic v) {
-    if (v == null) return null;
-    if (v is String) return CashCeilingStatus(nivel: _nivel(v));
-    if (v is Map<String, dynamic>) {
-      return CashCeilingStatus(
-        nivel: _nivel(v['nivel']),
-        mode: v['mode'] as String?,
-        ceiling: JsonRead.decimalOrNull(v['ceiling']),
-        currentCash: JsonRead.decimalOrNull(v['currentCash']),
-      );
-    }
-    return null;
+  /// Objeto `{nivel, mode, ceiling, currentCash, ...}` ou `null` (ausente).
+  static CashCeilingStatus? tryParse(Object? v) {
+    if (v is! Map<String, dynamic>) return null;
+    return CashCeilingStatus(
+      nivel: _nivel(v['nivel']),
+      mode: v['mode'] as String?,
+      ceiling: JsonRead.decimalOrNull(v['ceiling']),
+      currentCash: JsonRead.decimalOrNull(v['currentCash']),
+      minutosParaTeto: JsonRead.decimalOrNull(v['minutosParaTeto']),
+      taxaCashPorMinuto: JsonRead.decimalOrNull(v['taxaCashPorMinuto']),
+      avisoPreventivo: v['avisoPreventivo'] == true,
+    );
   }
 }
 

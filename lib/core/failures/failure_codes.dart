@@ -39,7 +39,15 @@ abstract final class FailureCodes {
   /// `conta_bloqueada_temporariamente` deixou de existir na v2.4.
   static const contaBloqueada = 'conta_bloqueada';
   static const semTenantAtivo = 'sem_tenant_ativo'; // 403: sem vínculo
-  static const refreshInvalido = 'refresh_invalido'; // 401 no /auth/refresh
+  /// 401: refresh vencido, revogado ou reusado. Como `nao_autenticado`, é
+  /// sessão inválida (guia de integração, "Erros de login e sessão").
+  static const refreshInvalido = 'refresh_invalido';
+
+  /// 401 que significa sessão inválida (renovar ou voltar ao login). Qualquer
+  /// outro `code` em 401 é credencial errada. Sem `code` (corpo vazio, legado)
+  /// também conta como sessão.
+  static bool ehSessaoInvalida(String? code) =>
+      code == null || code == naoAutenticado || code == refreshInvalido;
 
   // ── Ativação de terminal (POST /devices/activate) — respostas do backend,
   //    ativação mTLS v1 §4. `code` LITERAL do corpo. Os erros próprios da
@@ -135,10 +143,8 @@ abstract final class FailureCodes {
 
   // ── Notas fiscais (/fis/notas) — guia fiscal v2.0 §6. Mesma regra do
   //    delivery: UPPER_SNAKE do sufixo do `type` (sem `code` no corpo). 403 é
-  //    o `acessoNegado` acima. 404 vira
-  //    NotFoundFailure, 400 vira ValidationFailure e 503
-  //    (`provedor-fiscal-indisponivel`) vira NetworkFailure(statusCode: 503) —
-  //    por isso não têm constante aqui. ──
+  //    o `acessoNegado` acima. 404 vira NotFoundFailure e 400 vira
+  //    ValidationFailure. ──
   static const vendaSemPedidoDeNota = 'VENDA_SEM_PEDIDO_DE_NOTA'; // 409
   static const notaFiscalAtivaExistente = 'NOTA_FISCAL_ATIVA_EXISTENTE'; // 409
   static const configuracaoFiscalAusente = 'CONFIGURACAO_FISCAL_AUSENTE'; // 422
@@ -149,6 +155,15 @@ abstract final class FailureCodes {
   static const mercadoriaJaCirculou = 'MERCADORIA_JA_CIRCULOU'; // 422
   static const cancelamentoRejeitadoSefaz =
       'CANCELAMENTO_REJEITADO_SEFAZ'; // 422 (outra recusa da SEFAZ)
+
+  /// 503 (em `NetworkFailure.code`): a cota da Focus acabou e NADA foi
+  /// enviado. Repetir depois do `Retry-After` é seguro; o cancelamento não
+  /// fica "em andamento" (guia de integração, "Notas fiscais").
+  static const provedorFiscalSemCota = 'PROVEDOR_FISCAL_SEM_COTA';
+
+  /// 503 (em `NetworkFailure.code`): provedor fora do ar. O resultado pode
+  /// ser incerto — no cancelamento, ele fica em andamento (guia fiscal §8.4).
+  static const provedorFiscalIndisponivel = 'PROVEDOR_FISCAL_INDISPONIVEL';
 
   // ── Impressão fiscal — códigos LOCAIS (não vêm do backend). ──
   /// Terminal sem térmica escolhida no diálogo "Impressoras".

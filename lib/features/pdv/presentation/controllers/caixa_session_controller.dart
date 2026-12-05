@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:rabbit_pdv/core/auth/jwt_decoder.dart';
 import 'package:rabbit_pdv/core/config/env.dart';
 import 'package:rabbit_pdv/core/network/token_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_context_store.dart';
+import 'package:rabbit_pdv/features/auth/domain/auth_session.dart';
 import 'package:rabbit_pdv/features/pdv/data/caixa_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/caixa_dtos.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/cx_config.dart';
@@ -128,10 +128,11 @@ class CaixaSessionController extends ChangeNotifier {
         _falhar('Sem sessão autenticada. Faça login.');
         return;
       }
-      final claims = decodeJwtPayload(token);
-      _employeeId = claims['sub'] as String?;
-      _authUserId = claims['auth_user_id'] as String?;
-      _permissoes = _lerPermissoes(claims);
+      // Mesma leitura de claims do login (AuthSession), num lugar só.
+      final sessao = AuthSession.fromAccessToken(token);
+      _employeeId = sessao.employeeId.isEmpty ? null : sessao.employeeId;
+      _authUserId = sessao.authUserId;
+      _permissoes = sessao.permissions.toSet();
 
       if (kDebugMode) {
         debugPrint(
@@ -155,14 +156,6 @@ class CaixaSessionController extends ChangeNotifier {
     } catch (e) {
       _falhar('Erro no bootstrap: $e');
     }
-  }
-
-  /// Lê o claim `permissions` (array de strings) do payload do JWT, tolerante a
-  /// ausência/formato inesperado (fail-closed → set vazio).
-  static Set<String> _lerPermissoes(Map<String, dynamic> claims) {
-    final raw = claims['permissions'];
-    if (raw is List) return raw.whereType<String>().toSet();
-    return const <String>{};
   }
 
   /// Resolve o contexto do terminal: cashRegisterId vem da ativação;

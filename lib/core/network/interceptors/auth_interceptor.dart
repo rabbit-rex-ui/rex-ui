@@ -8,8 +8,8 @@ import 'package:rabbit_pdv/features/auth/data/dto/login_dtos.dart';
 /// e, em 401, tenta UM refresh (single-flight) e refaz a requisição original.
 /// Se o refresh falhar, dispara [onSessionExpired] (bloqueio → login).
 ///
-/// Só renova quando o 401 é de SESSÃO: `code: nao_autenticado` ou sem corpo
-/// (legado). 401 com outro `code` é credencial errada — `credenciais_invalidas`
+/// Só renova quando o 401 é de SESSÃO: `code: nao_autenticado`,
+/// `refresh_invalido` ou sem corpo (legado). 401 com outro `code` é credencial errada — `credenciais_invalidas`
 /// na troca de senha, `stepup-invalid-credential` do supervisor —; renovar e
 /// reenviar só repetiria a tentativa falha (e aproximaria o bloqueio da conta
 /// por tentativas).
@@ -96,12 +96,12 @@ class AuthInterceptor extends QueuedInterceptor {
     }
   }
 
-  /// 401 de sessão: sem `code` no corpo, ou `code: nao_autenticado`.
+  /// 401 de sessão (ver [FailureCodes.ehSessaoInvalida]).
   static bool _ehDeSessao(Response<dynamic>? res) {
     final corpo = res?.data;
     if (corpo is! Map) return true;
     final code = corpo['code'];
-    return code == null || code == FailureCodes.naoAutenticado;
+    return code is! String || FailureCodes.ehSessaoInvalida(code);
   }
 
   bool _semRefreshToken() {

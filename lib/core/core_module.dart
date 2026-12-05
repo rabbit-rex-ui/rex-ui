@@ -48,7 +48,16 @@ class CoreModule extends Module {
     );
 
     i.addSingleton<AuthRepository>(
-      () => AuthRepositoryImpl(i.get<ApiClient>(), i.get<TokenStore>()),
+      () => AuthRepositoryImpl(
+        i.get<ApiClient>(),
+        i.get<TokenStore>(),
+        // Lê do disco se o cache ainda não foi carregado: o login pode chegar
+        // antes de a tela terminar de carregar o contexto do terminal.
+        tenantDoTerminal: () async {
+          final store = i.get<TerminalContextStore>();
+          return (store.atual ?? await store.carregar())?.tenantId;
+        },
+      ),
     );
 
     i.addSingleton<ProdutosRepository>(

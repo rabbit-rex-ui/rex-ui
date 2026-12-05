@@ -1,7 +1,13 @@
+/// Corpo de `POST /auth/login`.
+///
+/// [tenantId] é a loja do token emitido. No terminal ativado ele é SEMPRE a
+/// loja do terminal: sem ele, o backend escolhe o vínculo padrão do usuário,
+/// que pode ser outra loja (respostas de integração v1 §2.1). Quem preenche é
+/// o `AuthRepositoryImpl`; a tela não precisa saber disso.
 class LoginRequest {
   final String loginCode;
   final String password;
-  final String? tenantId; // opcional; normalmente NÃO enviar (guia §1.1)
+  final String? tenantId;
 
   const LoginRequest({
     required this.loginCode,
@@ -9,10 +15,18 @@ class LoginRequest {
     this.tenantId,
   });
 
+  /// Cópia para a loja [tenant]. `null` mantém o pedido como está.
+  LoginRequest paraLoja(String? tenant) => tenant == null
+      ? this
+      : LoginRequest(
+          loginCode: loginCode,
+          password: password,
+          tenantId: tenant,
+        );
+
   Map<String, dynamic> toJson() => {
     'loginCode': loginCode,
     'password': password,
-    // só inclui a chave se explicitamente setado (forçar filial específica)
     if (tenantId != null) 'tenantId': tenantId,
   };
 }

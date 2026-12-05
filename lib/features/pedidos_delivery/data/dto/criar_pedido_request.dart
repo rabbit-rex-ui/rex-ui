@@ -1,3 +1,4 @@
+import 'package:rabbit_pdv/core/json/valores_api.dart';
 import 'package:rabbit_pdv/features/pedidos_delivery/domain/momento_pagamento.dart';
 import 'package:rabbit_pdv/features/pedidos_delivery/domain/pedido_canal.dart';
 
@@ -43,7 +44,7 @@ class CriarPedidoRequest {
     'customerPhone': customerPhone,
     'endereco': endereco.toJson(),
     'momentoPagamento': momentoPagamento?.wire,
-    'frete': _money(frete),
+    'frete': ValoresApi.dinheiroOuNulo(frete),
     'itens': itens.map((e) => e.toJson()).toList(),
     'notes': notes,
   });
@@ -94,15 +95,11 @@ class ItemPedidoDto {
   Map<String, dynamic> toJson() => _stripNulls({
     'produtoId': produtoId,
     'warehouseId': warehouseId,
-    'quantidade': quantidade,
+    'quantidade': ValoresApi.quantidade(quantidade),
     'observacao': observacao,
   });
 }
 
 // ── helpers ──
-// Dinheiro arredondado a 2 casas no boundary; o backend é a fonte de verdade
-// de totais (a criação devolve `valorEstimado` calculado no servidor).
-num? _money(double? v) => v == null ? null : double.parse(v.toStringAsFixed(2));
-
 Map<String, dynamic> _stripNulls(Map<String, dynamic> m) =>
     m..removeWhere((_, v) => v == null);

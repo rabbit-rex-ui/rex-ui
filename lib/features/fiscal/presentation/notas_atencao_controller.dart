@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:rabbit_pdv/core/failures/failure.dart';
 import 'package:rabbit_pdv/core/failures/failure_codes.dart';
+import 'package:rabbit_pdv/core/format/time_formatter.dart';
 import 'package:rabbit_pdv/core/result/result.dart';
 import 'package:rabbit_pdv/features/fiscal/data/dto/nota_fiscal_response.dart';
 import 'package:rabbit_pdv/features/fiscal/data/nota_fiscal_repository.dart';
@@ -116,6 +117,10 @@ class NotasAtencaoController extends ChangeNotifier {
   }
 
   String _mensagem(Failure f) {
+    if (f is NetworkFailure && f.code == FailureCodes.provedorFiscalSemCota) {
+      return 'Limite de uso do provedor fiscal atingido. Nada foi enviado; '
+          'tente de novo ${TimeFormatter.espera(f.retryAfter)}.';
+    }
     if (f is NetworkFailure && f.statusCode == 503) {
       return 'Provedor fiscal indisponível. Tente em instantes.';
     }

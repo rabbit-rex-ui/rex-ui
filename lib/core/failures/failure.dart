@@ -35,12 +35,30 @@ class ValidationFailure extends Failure {
   List<Object?> get props => [...super.props, fieldErrors, code];
 }
 
+/// Sem resposta útil do servidor: rede, timeout, sessão expirada (401) ou
+/// "tente depois" (429, 5xx). Em geral pode ser repetida.
 class NetworkFailure extends Failure {
+  /// `null` quando nem houve resposta (sem conexão, timeout).
   final int? statusCode;
-  const NetworkFailure(super.message, {this.statusCode, super.cause});
+
+  /// `code` do ProblemDetail (ou sufixo do `type`), quando o servidor manda.
+  /// Separa casos do mesmo status — ex.: no 503, `PROVEDOR_FISCAL_SEM_COTA`
+  /// (nada foi enviado) de `PROVEDOR_FISCAL_INDISPONIVEL` (resultado incerto).
+  final String? code;
+
+  /// Cabeçalho `Retry-After`: quanto esperar antes de repetir.
+  final Duration? retryAfter;
+
+  const NetworkFailure(
+    super.message, {
+    this.statusCode,
+    this.code,
+    this.retryAfter,
+    super.cause,
+  });
 
   @override
-  List<Object?> get props => [...super.props, statusCode];
+  List<Object?> get props => [...super.props, statusCode, code, retryAfter];
 }
 
 class StorageFailure extends Failure {

@@ -1,3 +1,4 @@
+import 'package:rabbit_pdv/core/json/json_read.dart';
 import 'package:rabbit_pdv/domain/entities/produto.dart';
 import 'package:rabbit_pdv/domain/enums/product_type.dart';
 import 'package:rabbit_pdv/domain/enums/unidade_medida.dart';
@@ -25,16 +26,10 @@ Produto _produtoFromBuscaJson(Map<String, dynamic> j) {
     barcode: sku, // busca não traz barcode separado; reusa o sku (§4.1)
     nome: (j['name'] as String?) ?? 'Produto',
     categoria: '', // projeção da busca não traz categoryPath (D1b)
-    preco: _d(j['currentPrice']),
+    preco: JsonRead.decimal(j['currentPrice']),
     un: productType.isDecimal ? UnidadeMedida.kg : UnidadeMedida.un,
     unitOfMeasureRaw: (j['unitOfMeasure'] as String?) ?? '',
     productType: productType,
     ativo: (j['active'] as bool?) ?? true,
   );
-}
-
-double _d(dynamic v) {
-  if (v == null) return 0;
-  if (v is num) return v.toDouble();
-  return double.tryParse(v.toString()) ?? 0;
 }

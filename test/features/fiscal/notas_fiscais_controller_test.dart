@@ -156,6 +156,30 @@ void main() {
     expect(ctrl.ultimaJustificativa, justificativa);
   });
 
+  test('503 sem cota no cancelamento: nada foi enviado, sem "em andamento"',
+      () async {
+    repo.lista = Ok([nota()]);
+    await ctrl.carregar();
+    repo.respostaCancelar = const Err(
+      NetworkFailure(
+        'Cota do provedor fiscal esgotada',
+        statusCode: 503,
+        code: FailureCodes.provedorFiscalSemCota,
+        retryAfter: Duration(seconds: 90),
+      ),
+    );
+
+    await ctrl.cancelar(justificativa);
+
+    expect(ctrl.notaAtual?.status, NotaStatus.autorizada);
+    expect(ctrl.notaAtual?.cancelamentoEmAndamento, isFalse);
+    expect(ctrl.aviso?.erro, isFalse); // sem alarmar o operador
+    expect(ctrl.aviso?.texto, contains('não foi enviado'));
+    expect(ctrl.aviso?.texto, contains('continua autorizada'));
+    expect(ctrl.aviso?.texto, contains('em 2 min'));
+    expect(ctrl.aviso?.texto, isNot(contains('em andamento')));
+  });
+
   test('recusa 422 mostra a orientação do backend e mantém a nota', () async {
     repo.lista = Ok([nota()]);
     await ctrl.carregar();

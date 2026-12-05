@@ -1,3 +1,5 @@
+import 'package:rabbit_pdv/core/json/valores_api.dart';
+
 // Corpo de `POST /{id}/separar` (guia §4.3): lista de itens separados. Só
 // escrita (`toJson`). SEPARANDO permanece; conferir depois exige que nenhum
 // item siga SOLICITADO (todo item separado ou marcado indisponível).
@@ -30,7 +32,9 @@ class SepararItemRequest {
 
   Map<String, dynamic> toJson() => _stripNulls({
     'lineNumber': lineNumber,
-    'qtySeparada': indisponivel ? null : qtySeparada,
+    'qtySeparada': indisponivel
+        ? null
+        : ValoresApi.quantidadeOuNula(qtySeparada),
     'indisponivel': indisponivel,
   });
 }

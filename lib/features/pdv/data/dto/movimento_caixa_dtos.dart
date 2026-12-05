@@ -1,4 +1,5 @@
 import 'package:rabbit_pdv/core/json/json_read.dart';
+import 'package:rabbit_pdv/core/json/valores_api.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/registrar_venda_response.dart';
 
 /// Tipos de movimento de caixa criáveis pelo PDV (contrato v3 §3.1).
@@ -72,7 +73,7 @@ class MovimentoCaixaRequest {
 
   Map<String, dynamic> toJson() => {
     'tipo': tipo.wire,
-    'amount': double.parse(amount.toStringAsFixed(2)),
+    'amount': ValoresApi.dinheiro(amount),
     if (reason != null && reason!.isNotEmpty) 'reason': reason,
     // `destino` só é serializado em WITHDRAWAL: enviá-lo numa entrada retorna
     // 422 invalid-argument (§3.8). Guarda defensiva, além do controller.
