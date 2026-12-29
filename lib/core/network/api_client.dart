@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:io' show HttpDate, HttpException;
+import 'dart:io' show HttpClient, HttpDate, HttpException, SecurityContext, TlsException;
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:rabbit_pdv/core/auth/trusted_device_store.dart';
 import 'package:rabbit_pdv/core/failures/failure.dart';
@@ -24,6 +25,7 @@ class ApiClient {
     required RelogioServidor relogio,
     required VoidCallback onSessionExpired,
     String? Function()? terminalIdAtual,
+    SecurityContext? contextoTls,
     Duration connectTimeout = const Duration(seconds: 5),
     Duration receiveTimeout = const Duration(seconds: 15),
   }) {
@@ -41,6 +43,15 @@ class ApiClient {
       ..interceptors.add(TenantInterceptor(terminalIdAtual: terminalIdAtual));
 
     _dio = Dio(base);
+
+    // Em quem confiar para o certificado do servidor (`TlsConfianca`). Os
+    // dois Dio usam o MESMO contexto: um refresh não pode confiar em menos
+    // (nem em mais) do que a chamada original. Sem contexto: o padrão do Dio.
+    if (contextoTls != null) {
+      HttpClient criar() => HttpClient(context: contextoTls);
+      refreshDio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: criar);
+      _dio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: criar);
+    }
     _dio.interceptors.addAll([
       RelogioServidorInterceptor(relogio),
       TenantInterceptor(terminalIdAtual: terminalIdAtual),
@@ -82,7 +93,7 @@ class ApiClient {
         debugPrint(
           '[api][http-erro] ${o.method} ${o.uri} '
           '→ type=${e.type} status=${e.response?.statusCode} '
-          'body=${_decodeBody(e.response?.data)}',
+          'body=${_decodeBody(e.response?.data)} erro=${e.error}',
         );
       }
       return Err(_mapDioException(e));
@@ -130,6 +141,7 @@ Failure _mapDioException(DioException e) {
     case DioExceptionType.transformTimeout:
       return NetworkFailure('Tempo de conexão esgotado.', cause: e);
     case DioExceptionType.connectionError:
+      if (e.error is TlsException) return _tlsRecusado(e);
       return NetworkFailure('Sem conexão com o servidor.', cause: e);
     case DioExceptionType.badCertificate:
       return NetworkFailure('Certificado do servidor inválido.', cause: e);
@@ -138,11 +150,22 @@ Failure _mapDioException(DioException e) {
     case DioExceptionType.badResponse:
     case DioExceptionType.unknown:
       final res = e.response;
-      return res == null
-          ? NetworkFailure('Sem conexão com o servidor.', cause: e)
-          : _mapStatus(res);
+      if (res != null) return _mapStatus(res);
+      if (e.error is TlsException) return _tlsRecusado(e);
+      return NetworkFailure('Sem conexão com o servidor.', cause: e);
   }
 }
+
+/// O handshake TLS falhou (ex.: certificado do servidor de uma CA em que o app
+/// não confia). Não é "sem rede": a conexão abriu. Em loja, a causa típica é
+/// uma inspeção de TLS no meio do caminho (`INFRA-PARA-FRONT-FLUTTER-v3` §8);
+/// em dev, faltar o `DEV_ROOT_CA`.
+NetworkFailure _tlsRecusado(DioException e) => NetworkFailure(
+  'Não foi possível confirmar a identidade do servidor (certificado não '
+  'confiável). Acione o suporte.',
+  code: FailureCodes.tlsServidorNaoConfiavel,
+  cause: e,
+);
 
 Failure _mapStatus(Response<dynamic> res) {
   final body = _decodeBody(res.data);

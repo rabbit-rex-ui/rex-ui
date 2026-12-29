@@ -4,6 +4,12 @@ abstract final class Env {
     defaultValue: 'http://localhost:8080',
   );
 
+  /// Caminho do `root_ca.crt` da CA de **desenvolvimento** da infra (ex.:
+  /// `C:\ETC\D\rex-stepca\out\root_ca.crt`). Vazio = só as raízes do
+  /// Windows. Aceito só em debug/profile: o build de release se recusa a subir
+  /// com ele (ver `TlsConfianca`). O arquivo fica FORA do repositório.
+  static const devRootCa = String.fromEnvironment('DEV_ROOT_CA');
+
   /// Caixa físico PDV-01 (cx_cash_registers.id) — valor do Swagger.
   static const cashRegisterId = String.fromEnvironment(
     'CASH_REGISTER_ID',

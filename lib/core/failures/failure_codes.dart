@@ -165,6 +165,11 @@ abstract final class FailureCodes {
   /// ser incerto — no cancelamento, ele fica em andamento (guia fiscal §8.4).
   static const provedorFiscalIndisponivel = 'PROVEDOR_FISCAL_INDISPONIVEL';
 
+  // ── Transporte — código LOCAL (não vem do servidor). ──
+  /// Handshake TLS recusado pelo app: o certificado do servidor não encadeia
+  /// numa raiz confiável. Não é falta de rede; repetir não resolve.
+  static const tlsServidorNaoConfiavel = 'TLS_SERVIDOR_NAO_CONFIAVEL';
+
   // ── Impressão fiscal — códigos LOCAIS (não vêm do backend). ──
   /// Terminal sem térmica escolhida no diálogo "Impressoras".
   static const impressoraNaoConfigurada = 'IMPRESSORA_NAO_CONFIGURADA';
