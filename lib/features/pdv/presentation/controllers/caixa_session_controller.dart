@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:rabbit_pdv/core/config/env.dart';
+import 'package:rabbit_pdv/core/failures/failure.dart';
+import 'package:rabbit_pdv/core/failures/failure_codes.dart';
 import 'package:rabbit_pdv/core/network/token_store.dart';
 import 'package:rabbit_pdv/core/security/terminal_context_store.dart';
 import 'package:rabbit_pdv/features/auth/domain/auth_session.dart';
@@ -12,6 +14,7 @@ import 'package:rabbit_pdv/features/pdv/data/dto/movimento_caixa_dtos.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/registrar_venda_response.dart';
 import 'package:rabbit_pdv/features/provisionamento/data/caixa_fisico_repository.dart';
 import 'package:rabbit_pdv/features/provisionamento/data/dto/pdv_fisico.dart';
+import 'package:uuid/uuid.dart';
 
 enum SessionStatus { iniciando, resolvendoTerminal, abrindoCaixa, pronto, erro }
 
@@ -73,6 +76,10 @@ class CaixaSessionController extends ChangeNotifier {
 
   CaixaSessionResponse? _caixaSessao;
   CaixaSessionResponse? get caixaSessao => _caixaSessao;
+
+  /// Abertura enviada e sem resposta: a próxima tentativa do mesmo operador, no
+  /// mesmo caixa, repete a chave.
+  ({String caixa, String operador, String chave})? _aberturaEmAberto;
 
   // Contexto para a venda.
   String? get cashierId => _employeeId;
@@ -212,6 +219,7 @@ class CaixaSessionController extends ChangeNotifier {
     final aberta = await _caixa.sessaoAberta(cashRegisterId);
     final reusou = aberta.fold(
       onOk: (s) {
+        _aberturaEmAberto = null;
         _caixaSessao = s;
         _set(SessionStatus.pronto);
         debugPrint('[caixa] sessão já aberta: ${s.id}');
@@ -227,21 +235,48 @@ class CaixaSessionController extends ChangeNotifier {
       _falhar('Sem operador para abrir o caixa.');
       return;
     }
+    final chave = _chaveDeAbertura(openedBy);
     final abriu = await _caixa.abrir(
       AbrirCaixaRequest(
         cashRegisterId: cashRegisterId,
         openedBy: openedBy,
         openingFloat: Env.openingFloat,
       ),
+      idempotencyKey: chave,
     );
     abriu.fold(
       onOk: (s) {
+        _aberturaEmAberto = null;
         _caixaSessao = s;
         _set(SessionStatus.pronto);
         debugPrint('[caixa] aberto: ${s.id}');
       },
-      onErr: (f) => _falhar('Abrir caixa falhou: ${f.message}'),
+      onErr: (f) {
+        // Recusa clara: a próxima abertura é outra operação, com outra chave.
+        final recusada =
+            f is ValidationFailure ||
+            (f is BusinessRuleFailure &&
+                f.code != FailureCodes.idempotencyInProgress);
+        if (recusada) _aberturaEmAberto = null;
+        _falhar('Abrir caixa falhou: ${f.message}');
+      },
     );
+  }
+
+  String _chaveDeAbertura(String operador) {
+    final aberta = _aberturaEmAberto;
+    if (aberta != null &&
+        aberta.caixa == cashRegisterId &&
+        aberta.operador == operador) {
+      return aberta.chave;
+    }
+    final chave = const Uuid().v7();
+    _aberturaEmAberto = (
+      caixa: cashRegisterId,
+      operador: operador,
+      chave: chave,
+    );
+    return chave;
   }
 
   /// Atualiza o semáforo de teto a partir de uma resposta (venda ou movimento).

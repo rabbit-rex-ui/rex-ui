@@ -17,7 +17,9 @@ import 'package:rabbit_pdv/features/pdv/data/assumir_caixa_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/caixa_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/vendas_repository.dart';
 import 'package:rabbit_pdv/features/pdv/guards/auth_guard.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/controllers/anulacoes.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/caixa_session_controller.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/controllers/finalizar_venda.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/sessions_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/ui_controllers.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/pages/pdv_page.dart';
@@ -50,6 +52,19 @@ class PdvModule extends Module {
     );
     i.addSingleton<SessionsController>(
       () => SessionsController(i.get<ProdutosRepository>()),
+    );
+    i.addSingleton<FinalizadorVendas>(
+      () => FinalizadorVendas(
+        i.get<VendasRepository>(),
+        i.get<SessionsController>(),
+      ),
+    );
+    i.addSingleton<Anulacoes>(
+      () => Anulacoes(
+        i.get<AnulacaoRepository>(),
+        i.get<SessionsController>(),
+        caixaId: () => i.get<CaixaSessionController>().caixaSessao?.id,
+      ),
     );
     i.addSingleton<ViewController>(ViewController.new);
     i.addSingleton<ScannerController>(ScannerController.new);

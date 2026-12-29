@@ -7,6 +7,10 @@ import 'package:rabbit_pdv/core/theme/app_text.dart';
 import 'package:rabbit_pdv/domain/entities/produto.dart';
 
 class SearchResultsDropdown extends StatelessWidget {
+  /// Quantos resultados cabem na lista. Quem navega pelo teclado deve usar o
+  /// mesmo limite, para nunca selecionar um produto que não aparece.
+  static const maxVisiveis = 5;
+
   final List<Produto> results;
   final String query;
   final int highlightedIdx;
@@ -25,7 +29,7 @@ class SearchResultsDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final shown = results.take(5).toList();
+    final shown = results.take(maxVisiveis).toList();
 
     return Container(
       margin: const EdgeInsets.only(top: 4),
@@ -82,6 +86,12 @@ class _ResultRow extends StatelessWidget {
     required this.onHover,
   });
 
+  /// Últimos 7 caracteres do SKU, ou ele inteiro quando é mais curto.
+  String get _finalDoSku {
+    final sku = produto.sku;
+    return sku.length <= 7 ? sku : sku.substring(sku.length - 7);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
@@ -118,7 +128,7 @@ class _ResultRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${produto.sku.substring(produto.sku.length - 7)} · ${produto.categoria}',
+                      '$_finalDoSku · ${produto.categoria}',
                       style: AppText.monoSm.copyWith(color: c.textMute),
                     ),
                   ],

@@ -12,7 +12,11 @@ import 'package:rabbit_pdv/features/pdv/presentation/controllers/sessions_contro
 class TabsBar extends StatelessWidget {
   final SessionsController sessions;
 
-  const TabsBar({super.key, required this.sessions});
+  /// Pedido para fechar uma aba. Quem decide é a página: com itens, exige o
+  /// supervisor.
+  final ValueChanged<Atendimento> onFechar;
+
+  const TabsBar({super.key, required this.sessions, required this.onFechar});
 
   @override
   Widget build(BuildContext context) {
@@ -46,9 +50,7 @@ class TabsBar extends StatelessWidget {
                         session: s,
                         isActive: s.id == activeId,
                         onTap: () => sessions.alternarPara(s.id),
-                        onClose: canClose
-                            ? () => sessions.fechar(s.id)
-                            : null,
+                        onClose: canClose ? () => onFechar(s) : null,
                       ),
                     );
                   },
@@ -88,6 +90,7 @@ class _SessionTabState extends State<SessionTab> {
         AtendimentoStatus.digitando => StatusTone.accent,
         AtendimentoStatus.aguardando => StatusTone.warn,
         AtendimentoStatus.pronto => StatusTone.success,
+        AtendimentoStatus.aConfirmar => StatusTone.danger,
         AtendimentoStatus.pago => StatusTone.success,
         AtendimentoStatus.cancelado => StatusTone.danger,
       };

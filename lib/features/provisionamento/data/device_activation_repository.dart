@@ -29,7 +29,7 @@ class DeviceActivationRepositoryImpl implements DeviceActivationRepository {
         '/devices/activate',
         data: request.toJson(),
         // Rota anônima: sem Bearer nem refresh (respostas mTLS v1 §5.3).
-        options: ApiClient.anonima(),
+        options: ApiClient.anonima(receiveTimeout: ApiClient.tempoRotaLenta),
       ),
       decode: (data) =>
           DeviceActivationResponse.fromJson(data as Map<String, dynamic>),

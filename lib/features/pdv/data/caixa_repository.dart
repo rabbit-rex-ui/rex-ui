@@ -7,7 +7,11 @@ import 'package:rabbit_pdv/features/pdv/data/dto/cx_config.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/movimento_caixa_dtos.dart';
 
 abstract interface class CaixaRepository {
-  Future<Result<CaixaSessionResponse, Failure>> abrir(AbrirCaixaRequest req);
+  /// Abre o caixa. [idempotencyKey]: um UUID por abertura, repetido no reenvio.
+  Future<Result<CaixaSessionResponse, Failure>> abrir(
+    AbrirCaixaRequest req, {
+    required String idempotencyKey,
+  });
 
   /// Sessão aberta do caixa físico, ou Err(NotFoundFailure) (404) se não há.
   Future<Result<CaixaSessionResponse, Failure>> sessaoAberta(
@@ -19,10 +23,12 @@ abstract interface class CaixaRepository {
 
   /// Fecha a sessão. O corpo decide o modo (limpo / cego / divergência).
   /// Roteie o erro pelo `code` do [BusinessRuleFailure] no controller.
+  /// [idempotencyKey]: um UUID por fechamento, repetido no reenvio.
   Future<Result<CaixaSessionResponse, Failure>> fechar(
     String sessionId,
-    FecharCaixaRequest req,
-  );
+    FecharCaixaRequest req, {
+    required String idempotencyKey,
+  });
 
   /// Relatório de conferência (serve para sessão aberta ou fechada).
   Future<Result<RelatorioCaixaResponse, Failure>> relatorio(String sessionId);
@@ -57,9 +63,16 @@ class CaixaRepositoryImpl implements CaixaRepository {
   final ApiClient _api;
 
   @override
-  Future<Result<CaixaSessionResponse, Failure>> abrir(AbrirCaixaRequest req) {
+  Future<Result<CaixaSessionResponse, Failure>> abrir(
+    AbrirCaixaRequest req, {
+    required String idempotencyKey,
+  }) {
     return _api.send<CaixaSessionResponse>(
-      (dio) => dio.post<dynamic>('/pdv/caixas/abrir', data: req.toJson()),
+      (dio) => dio.post<dynamic>(
+        '/pdv/caixas/abrir',
+        data: req.toJson(),
+        options: ApiClient.idempotent(idempotencyKey),
+      ),
       decode: (d) => CaixaSessionResponse.fromJson(d as Map<String, dynamic>),
     );
   }
@@ -88,8 +101,9 @@ class CaixaRepositoryImpl implements CaixaRepository {
   @override
   Future<Result<CaixaSessionResponse, Failure>> fechar(
     String sessionId,
-    FecharCaixaRequest req,
-  ) {
+    FecharCaixaRequest req, {
+    required String idempotencyKey,
+  }) {
     return _api.send<CaixaSessionResponse>(
       (dio) => dio.post<dynamic>(
         '/pdv/caixas/$sessionId/fechar',
@@ -98,9 +112,10 @@ class CaixaRepositoryImpl implements CaixaRepository {
         // stepup-invalid-credential, NÃO token do operador expirado. Impede o
         // AuthInterceptor de tentar refresh+replay e mascarar o erro real.
         // Fechamento limpo/cego não passa a flag → 401 = sessão expirada mesmo.
-        options: req.temStepUp
-            ? Options(extra: const {'skipAuthRefresh': true})
-            : null,
+        options: Options(
+          headers: {'Idempotency-Key': idempotencyKey},
+          extra: req.temStepUp ? const {'skipAuthRefresh': true} : null,
+        ),
       ),
       decode: (d) => CaixaSessionResponse.fromJson(d as Map<String, dynamic>),
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -5,46 +7,29 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:rabbit_pdv/core/format/brl_formatter.dart';
 import 'package:rabbit_pdv/core/format/unidade_formatter.dart';
 import 'package:rabbit_pdv/core/theme/app_colors.dart';
-import 'package:rabbit_pdv/domain/entities/item_atendimento.dart';
-import 'package:rabbit_pdv/features/pdv/data/anulacao_repository.dart';
-import 'package:rabbit_pdv/features/pdv/data/dto/anular_item_dtos.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/anular_item_controller.dart';
 
-/// Abre o fluxo de liberação (fiscal/gerente) para anular [item].
+/// Pede a liberação do fiscal/gerente e anula os itens de [controller].
 ///
-/// Cria um [AnularItemController] descartável (eventId único), exibe o diálogo
-/// via `showGeneralDialog` e devolve a resposta do servidor em 2xx; null se o
-/// operador cancelar. O CHAMADOR só deve remover o item local quando o retorno
-/// for não-nulo. Em erro, o diálogo permanece aberto para nova tentativa
-/// (reusando o mesmo eventId).
-Future<AnularItemResponse?> showAnularItem(
+/// Os itens confirmados já saíram do carrinho quando o diálogo fecha. Devolve
+/// `true` se todos foram anulados; `false` se o operador desistiu antes, mesmo
+/// com parte já anulada. Em erro, o diálogo continua aberto para nova tentativa.
+/// Descarta o [controller] no fim.
+Future<bool> showAnularItens(
   BuildContext context, {
-  required AnulacaoRepository repo,
-  required ItemAtendimento item,
-  required String cashSessionId,
-  String? cartRef,
+  required AnularItensController controller,
 }) async {
-  final controller = AnularItemController(
-    repo,
-    cashSessionId: cashSessionId,
-    cartRef: cartRef,
-    produtoId: item.produtoId,
-    sku: item.sku,
-    productName: item.nome,
-    quantity: item.qtd,
-    unitPrice: item.preco,
-    lineDiscountAmount: item.descontoLinha ?? 0,
-  );
-
   try {
-    return await showGeneralDialog<AnularItemResponse>(
+    final anulouTudo = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: false,
       barrierLabel: 'Liberação do supervisor',
       barrierColor: Colors.black.withValues(alpha: 0.55),
       transitionDuration: const Duration(milliseconds: 140),
-      pageBuilder: (_, _, _) =>
-          _AnularItemDialog(controller: controller, item: item),
+      pageBuilder: (ctx, _, _) => _AnularItensDialog(
+        controller: controller,
+        onFechar: (anulouTudo) => Navigator.of(ctx).pop(anulouTudo),
+      ),
       transitionBuilder: (_, anim, _, child) {
         final t = CurvedAnimation(parent: anim, curve: Curves.easeOut).value;
         return Opacity(
@@ -53,22 +38,55 @@ Future<AnularItemResponse?> showAnularItem(
         );
       },
     );
+    return anulouTudo ?? false;
   } finally {
     controller.dispose();
   }
 }
 
-class _AnularItemDialog extends StatefulWidget {
-  const _AnularItemDialog({required this.controller, required this.item});
+/// Como [showAnularItens], mas SEM Navigator: para dentro do `LockOverlay`,
+/// onde o diálogo entra como [OverlayEntry].
+Future<bool> showAnularItensInOverlay(
+  OverlayState overlay, {
+  required AnularItensController controller,
+}) {
+  final completer = Completer<bool>();
+  late final OverlayEntry entry;
 
-  final AnularItemController controller;
-  final ItemAtendimento item;
+  void fechar(bool anulouTudo) {
+    if (completer.isCompleted) return;
+    entry.remove();
+    controller.dispose();
+    completer.complete(anulouTudo);
+  }
 
-  @override
-  State<_AnularItemDialog> createState() => _AnularItemDialogState();
+  entry = OverlayEntry(
+    builder: (_) => Stack(
+      children: [
+        const ModalBarrier(dismissible: false, color: Colors.black54),
+        _AnularItensDialog(controller: controller, onFechar: fechar),
+      ],
+    ),
+  );
+  overlay.insert(entry);
+  return completer.future;
 }
 
-class _AnularItemDialogState extends State<_AnularItemDialog> {
+class _AnularItensDialog extends StatefulWidget {
+  const _AnularItensDialog({required this.controller, required this.onFechar});
+
+  final AnularItensController controller;
+  final ValueChanged<bool> onFechar;
+
+  @override
+  State<_AnularItensDialog> createState() => _AnularItensDialogState();
+}
+
+class _AnularItensDialogState extends State<_AnularItensDialog> {
+  /// Item mostrado quando há um só. Guardado aqui porque sai de `restantes`
+  /// assim que é anulado, um instante antes de o diálogo fechar.
+  late final _item = widget.controller.restantes.first;
+
   final _loginCodeCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
@@ -95,16 +113,27 @@ class _AnularItemDialogState extends State<_AnularItemDialog> {
   }
 
   Future<void> _autorizar() async {
-    final resp = await widget.controller.autorizar(
+    final anulouTudo = await widget.controller.autorizar(
       loginCode: _loginCodeCtrl.text,
       password: _passwordCtrl.text,
     );
-    if (!mounted || resp == null) return;
-    _passwordCtrl.clear();
-    Navigator.of(context).pop(resp);
+    if (!mounted) return;
+    _passwordCtrl.clear(); // com ou sem sucesso, a senha não fica na tela
+    if (anulouTudo) {
+      widget.onFechar(true);
+      return;
+    }
+    // O campo só volta a aceitar foco depois do rebuild que o reabilita.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _passwordFocus.requestFocus();
+    });
   }
 
-  void _cancelar() => Navigator.of(context).pop();
+  /// Fechar com um pedido em voo deixaria no carrinho um item já anulado.
+  void _cancelar() {
+    if (widget.controller.loading) return;
+    widget.onFechar(false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -146,7 +175,10 @@ class _AnularItemDialogState extends State<_AnularItemDialog> {
         children: [
           _header(colors),
           const SizedBox(height: 18),
-          _itemBox(colors),
+          if (ctrl.total == 1)
+            _itemBox(colors)
+          else
+            _resumoBox(colors),
           const SizedBox(height: 18),
 
           _label('MOTIVO DA ANULAÇÃO', colors),
@@ -282,7 +314,10 @@ class _AnularItemDialogState extends State<_AnularItemDialog> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Anular item exige autorização do fiscal ou gerente.',
+              widget.controller.total == 1
+                  ? 'Anular item exige autorização do fiscal ou gerente.'
+                  : 'Descartar os itens do atendimento exige autorização do '
+                        'fiscal ou gerente.',
               style: TextStyle(fontSize: 12, color: colors.textMute),
             ),
           ],
@@ -291,8 +326,53 @@ class _AnularItemDialogState extends State<_AnularItemDialog> {
     ],
   );
 
+  /// Vários itens: quantos faltam e quanto somam.
+  Widget _resumoBox(AppColors colors) {
+    final ctrl = widget.controller;
+    final restantes = ctrl.restantes;
+    final valor = restantes.fold<double>(0, (soma, i) => soma + i.total);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.surface2,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.shoppingBag, size: 18, color: colors.textMute),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              ctrl.anulados == 0
+                  ? '${ctrl.total} itens a anular'
+                  : '${ctrl.anulados} de ${ctrl.total} itens anulados',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+                color: colors.text,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            BrlFormatter.format(valor),
+            style: TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: colors.text,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _itemBox(AppColors colors) {
-    final item = widget.item;
+    final item = _item;
     final skuTail = item.sku.length > 7
         ? item.sku.substring(item.sku.length - 7)
         : item.sku;
@@ -414,7 +494,9 @@ class _AnularItemDialogState extends State<_AnularItemDialog> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'Autorizar exclusão',
+                        widget.controller.total == 1
+                            ? 'Autorizar exclusão'
+                            : 'Autorizar e descartar itens',
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w600,

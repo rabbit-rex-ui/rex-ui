@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:rabbit_pdv/core/result/result.dart';
+import 'package:rabbit_pdv/domain/entities/item_atendimento.dart';
 import 'package:rabbit_pdv/features/pdv/data/anulacao_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/anular_item_dtos.dart';
 import 'package:uuid/uuid.dart';
@@ -16,38 +18,62 @@ enum ReasonCategory {
   final String label;
 }
 
-/// Orquestra UMA anulação de item (liberação do fiscal/gerente).
+/// `eventId` das anulações ainda sem confirmação.
 ///
-/// O [eventId] é gerado UMA vez no construtor e reusado em retries — é o que
-/// garante a idempotência (201 grava agora / 200 devolve o mesmo registro).
-/// Descartável: um controller por anulação. O chamador só remove o item do
-/// carrinho local quando [autorizar] devolve resposta não-nula.
-class AnularItemController extends ChangeNotifier {
-  AnularItemController(
-    this._repo, {
+/// Fica fora do diálogo de propósito. Se a resposta se perde e o operador
+/// cancela e tenta de novo, o `eventId` precisa ser o mesmo; senão o servidor
+/// registraria duas anulações do mesmo item.
+class EventosAnulacao {
+  final Map<(String, int), Map<double, String>> _emAberto = {};
+
+  /// A quantidade entra na chave: anular 1 de 3 e anular os 3 são operações
+  /// diferentes.
+  String idPara(String cartRef, ItemAtendimento item) => _emAberto
+      .putIfAbsent((cartRef, item.id), () => {})
+      .putIfAbsent(item.qtd, () => const Uuid().v7());
+
+  /// Anulação confirmada: a próxima, na mesma linha, é outra operação.
+  void concluir(String cartRef, ItemAtendimento item) =>
+      _emAberto.remove((cartRef, item.id));
+}
+
+/// Orquestra UMA liberação do fiscal/gerente, para um item ou vários.
+///
+/// Não existe rota para anular o atendimento inteiro: com vários itens, vai uma
+/// anulação por linha, em sequência, com a mesma credencial e o mesmo motivo.
+/// Se parar no meio, só as linhas confirmadas saem do carrinho, e a próxima
+/// tentativa continua das que faltam.
+///
+/// Descartável: um controller por liberação. Crie por `Anulacoes.iniciar`.
+class AnularItensController extends ChangeNotifier {
+  AnularItensController(
+    this._repo,
+    this._eventos, {
     required this.cashSessionId,
     required this.cartRef,
-    required String produtoId,
-    required this.sku,
-    required this.productName,
-    required this.quantity,
-    required this.unitPrice,
-    required this.lineDiscountAmount,
-  }) : _produtoId = produtoId,
-       _eventId = const Uuid().v4();
+    required List<ItemAtendimento> itens,
+    required this.aoAnular,
+  }) : assert(itens.isNotEmpty, 'nada a anular'),
+       total = itens.length,
+       _restantes = [...itens];
 
   final AnulacaoRepository _repo;
+  final EventosAnulacao _eventos;
 
   final String cashSessionId;
-  final String? cartRef;
-  final String _produtoId;
-  final String sku;
-  final String productName;
-  final double quantity;
-  final double unitPrice;
-  final double lineDiscountAmount;
+  final String cartRef;
 
-  final String _eventId;
+  /// Chamado a cada item confirmado pelo servidor, e só então.
+  final void Function(ItemAtendimento item) aoAnular;
+
+  /// Quantos itens a liberação cobre.
+  final int total;
+
+  final List<ItemAtendimento> _restantes;
+  List<ItemAtendimento> get restantes => List.unmodifiable(_restantes);
+  int get anulados => total - _restantes.length;
+
+  bool _descartado = false;
 
   bool _loading = false;
   bool get loading => _loading;
@@ -94,64 +120,86 @@ class AnularItemController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Devolve a resposta (201/200) em sucesso; null em falha (com [errorMessage]
-  /// preenchido). Reusa o MESMO [_eventId] em cada tentativa.
-  Future<AnularItemResponse?> autorizar({
+  /// `true` quando todos os itens foram anulados; `false` em falha, com
+  /// [errorMessage] preenchido. A senha não é guardada: vive só nesta chamada.
+  Future<bool> autorizar({
     required String loginCode,
     required String password,
   }) async {
+    if (_loading) return false;
+
     final code = loginCode.trim();
     if (code.isEmpty || password.isEmpty) {
-      _errorMessage = 'Informe o código e a senha do supervisor.';
-      notifyListeners();
-      return null;
+      return _falhar('Informe o código e a senha do supervisor.');
     }
     if (_reason == null) {
-      _errorMessage = 'Selecione o motivo da anulação.';
-      notifyListeners();
-      return null;
+      return _falhar('Selecione o motivo da anulação.');
     }
-    if (_reason == ReasonCategory.other && _reasonNote.trim().isEmpty) {
-      _errorMessage = 'Descreva o motivo (obrigatório para "Outro").';
-      notifyListeners();
-      return null;
+    if (!_reasonOk) {
+      return _falhar('Descreva o motivo (obrigatório para "Outro").');
     }
 
     _loading = true;
     _errorMessage = null;
     notifyListeners();
 
-    final req = AnularItemRequest(
-      eventId: _eventId,
-      cartRef: cartRef,
-      cashSessionId: cashSessionId,
-      supervisorLoginCode: code,
-      supervisorPassword: password,
-      productId: _uuidOrNull(_produtoId),
-      sku: sku,
-      productName: productName,
-      quantity: quantity,
-      unitPrice: unitPrice,
-      lineDiscountAmount: lineDiscountAmount,
-      reasonCategory: _reason!.wire,
-      reasonNote: _reason == ReasonCategory.other ? _reasonNote.trim() : null,
-      clientReportedAt: DateTime.now().toUtc().toIso8601String(),
-    );
+    while (_restantes.isNotEmpty) {
+      final item = _restantes.first;
+      final result = await _repo.anularItem(_montar(item, code, password));
+      switch (result) {
+        case Err(:final failure):
+          return _falhar(failure.message);
+        case Ok():
+          _eventos.concluir(cartRef, item);
+          _restantes.removeAt(0);
+          aoAnular(item);
+          notifyListeners();
+      }
+    }
 
-    final result = await _repo.anularItem(req);
-    return result.fold<AnularItemResponse?>(
-      onOk: (resp) {
-        _loading = false;
-        notifyListeners();
-        return resp;
-      },
-      onErr: (f) {
-        _loading = false;
-        _errorMessage = f.message;
-        notifyListeners();
-        return null;
-      },
-    );
+    _loading = false;
+    notifyListeners();
+    return true;
+  }
+
+  bool _falhar(String mensagem) {
+    _loading = false;
+    _errorMessage = mensagem;
+    notifyListeners();
+    return false;
+  }
+
+  AnularItemRequest _montar(
+    ItemAtendimento item,
+    String loginCode,
+    String password,
+  ) => AnularItemRequest(
+    eventId: _eventos.idPara(cartRef, item),
+    cartRef: cartRef,
+    cashSessionId: cashSessionId,
+    supervisorLoginCode: loginCode,
+    supervisorPassword: password,
+    productId: _uuidOrNull(item.produtoId),
+    sku: item.sku,
+    productName: item.nome,
+    quantity: item.qtd,
+    unitPrice: item.preco,
+    lineDiscountAmount: item.descontoLinha ?? 0,
+    reasonCategory: _reason!.wire,
+    reasonNote: _reason == ReasonCategory.other ? _reasonNote.trim() : null,
+    clientReportedAt: DateTime.now().toUtc().toIso8601String(),
+  );
+
+  @override
+  void dispose() {
+    _descartado = true;
+    super.dispose();
+  }
+
+  /// Uma resposta pode chegar depois do descarte (ex.: saída da tela).
+  @override
+  void notifyListeners() {
+    if (!_descartado) super.notifyListeners();
   }
 }
 

@@ -142,7 +142,9 @@ class NotaFiscalRepositoryImpl implements NotaFiscalRepository {
       (dio) => dio.post<dynamic>(
         '$_base/$notaId/cancelar',
         data: request.toJson(),
-        options: _comCenarioMock(cenarioMock),
+        options: (_comCenarioMock(cenarioMock) ?? Options()).copyWith(
+          receiveTimeout: ApiClient.tempoRotaLenta,
+        ),
       ),
       decode: _nota,
     );
@@ -151,7 +153,10 @@ class NotaFiscalRepositoryImpl implements NotaFiscalRepository {
   @override
   Future<Result<NotaFiscalResponse, Failure>> consultar(String notaId) {
     return _api.send<NotaFiscalResponse>(
-      (dio) => dio.post<dynamic>('$_base/$notaId/consultar'),
+      (dio) => dio.post<dynamic>(
+        '$_base/$notaId/consultar',
+        options: Options(receiveTimeout: ApiClient.tempoRotaLenta),
+      ),
       decode: _nota,
     );
   }

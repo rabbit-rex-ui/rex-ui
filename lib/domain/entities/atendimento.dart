@@ -76,6 +76,12 @@ class Atendimento extends Equatable {
 
   bool get estaVazio => itens.isEmpty;
 
+  /// Em pagamento, em envio ou a confirmar. Itens, cliente e desconto não podem
+  /// mudar: a venda já foi montada com eles.
+  bool get travado =>
+      status == AtendimentoStatus.pronto ||
+      status == AtendimentoStatus.aConfirmar;
+
   bool get estaFinalizado =>
       status == AtendimentoStatus.pago || status == AtendimentoStatus.cancelado;
 
@@ -126,26 +132,31 @@ class Atendimento extends Equatable {
     return copyWith(itens: [...itens, item]);
   }
 
-  /// Ajusta a quantidade de uma linha. Quando a nova qtd chega a zero ou
-  /// negativa, remove a linha.
-  Atendimento ajustarQtd(int itemId, double delta) {
+  /// Aumenta a quantidade de uma linha. Só aumenta: reduzir exige o supervisor
+  /// (ver [baixarAnulado]).
+  Atendimento aumentarQtd(int itemId, double delta) {
     final idx = itens.indexWhere((i) => i.id == itemId);
-    if (idx < 0) return this;
-    final atual = itens[idx];
-    final nova = atual.qtd + delta;
-    if (nova <= 0) {
-      return removeItem(itemId);
-    }
+    if (idx < 0 || delta <= 0) return this;
     final novos = [...itens];
-    novos[idx] = atual.copyWith(qtd: nova);
+    novos[idx] = itens[idx].copyWith(qtd: itens[idx].qtd + delta);
     return copyWith(itens: novos);
   }
 
-  Atendimento removeItem(int itemId) {
-    return copyWith(itens: itens.where((i) => i.id != itemId).toList());
+  /// Tira do carrinho o que o servidor já registrou como anulado. [anulado] é a
+  /// linha inteira ou uma parte dela (`ItemAtendimento.parte`). Desconta só essa
+  /// quantidade: uma leitura que chegou nesse meio-tempo continua na linha.
+  Atendimento baixarAnulado(ItemAtendimento anulado) {
+    final idx = itens.indexWhere((i) => i.id == anulado.id);
+    if (idx < 0) return this;
+    final resto = itens[idx].menos(anulado);
+    final novos = [...itens];
+    if (resto.qtd <= 0) {
+      novos.removeAt(idx);
+    } else {
+      novos[idx] = resto;
+    }
+    return copyWith(itens: novos);
   }
-
-  Atendimento limparItens() => copyWith(itens: const []);
 
   Atendimento setCliente(Cliente novoCliente) => copyWith(cliente: novoCliente);
 

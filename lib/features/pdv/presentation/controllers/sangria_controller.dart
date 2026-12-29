@@ -224,8 +224,17 @@ class SangriaController extends ChangeNotifier {
         _errorMessage = 'Este destino não está habilitado para esta loja.';
       case FailureCodes.sessionClosed:
         _errorMessage = 'O caixa está fechado. Não é possível registrar.';
+      case FailureCodes.idempotencyKeyReuse:
       case FailureCodes.movementIdempotencyConflict:
-        _errorMessage = 'Conflito ao reenviar. Feche e refaça a operação.';
+        // Uma tentativa anterior foi gravada com outros dados. Mandar refazer
+        // aqui duplicaria a saída (ou a entrada) de dinheiro.
+        _errorMessage =
+            'Uma tentativa anterior desta operação já foi registrada com '
+            'outros dados. Confira os movimentos do caixa antes de refazer.';
+      case FailureCodes.idempotencyInProgress:
+        _errorMessage =
+            'A operação ainda está sendo processada. Aguarde alguns segundos '
+            'e tente de novo, sem mudar os dados.';
       case FailureCodes.validationFailed:
         _errorMessage = 'Dados inválidos. Confira o valor e tente de novo.';
       case FailureCodes.invalidArgument:

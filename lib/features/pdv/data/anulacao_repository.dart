@@ -40,24 +40,47 @@ class AnulacaoRepositoryImpl implements AnulacaoRepository {
     );
   }
 
-  /// Reescreve falhas genéricas do ApiClient para a semântica da anulação.
+  static const _supervisorInvalido = BusinessRuleFailure(
+    'Código ou senha do supervisor inválidos.',
+    code: 'SUPERVISOR_INVALIDO',
+  );
+
+  /// Reescreve as falhas do supervisor e da sessão. O resto já chega com a
+  /// mensagem do servidor, e a UI mostra `failure.message` direto.
+  ///
+  /// Aceita os nomes de step-up desta rota e os das rotas de caixa: a situação
+  /// e o tratamento são os mesmos (respostas da contingência v2 §5.2).
   Failure _traduzir(Failure f) {
-    // ApiClient mapeia 401 → NetworkFailure('Sessão expirada'). No /anular,
-    // 401 = login/senha do supervisor inválidos.
-    // 401 com `code` de step-up (ou sem corpo, legado) = credencial do
-    // supervisor inválida.
-    final supervisorInvalido =
-        (f is NetworkFailure && f.statusCode == 401) ||
-        (f is BusinessRuleFailure &&
-            f.code == FailureCodes.stepupInvalidCredential);
-    if (supervisorInvalido) {
-      return const BusinessRuleFailure(
-        'Código ou senha do supervisor inválidos.',
-        code: 'SUPERVISOR_INVALIDO',
+    if (f is NetworkFailure && f.statusCode == 401) {
+      // Sem `code` (legado): era assim que vinha a senha errada do supervisor.
+      // Com `code`, é o login do operador que venceu, e esta rota não o renova.
+      if (f.code == null) return _supervisorInvalido;
+      return NetworkFailure(
+        'O login do operador venceu. Cancele, bloqueie e desbloqueie o '
+        'terminal e tente de novo.',
+        statusCode: 401,
+        code: f.code,
+        cause: f,
       );
     }
-    // 403/409/422 já chegam como BusinessRuleFailure com `detail` do servidor;
-    // 400 como ValidationFailure. A UI mostra `failure.message` direto.
-    return f;
+    if (f is! BusinessRuleFailure) return f;
+
+    return switch (f.code) {
+      FailureCodes.stepupCredencialInvalida ||
+      FailureCodes.stepupInvalidCredential => _supervisorInvalido,
+      FailureCodes.stepupBloqueado ||
+      FailureCodes.stepupLocked => BusinessRuleFailure(
+        'Supervisor bloqueado por tentativas. Chame outro ou tente mais tarde.',
+        code: f.code,
+        cause: f,
+      ),
+      FailureCodes.stepupNegado ||
+      FailureCodes.stepupDenied => BusinessRuleFailure(
+        'Este supervisor não tem permissão para liberar.',
+        code: f.code,
+        cause: f,
+      ),
+      _ => f,
+    };
   }
 }

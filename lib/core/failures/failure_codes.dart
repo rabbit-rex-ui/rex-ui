@@ -108,13 +108,32 @@ abstract final class FailureCodes {
   static const closeApprovalUnavailable =
       'close-approval-unavailable'; // 501 (dev)
 
+  // ── Supervisor na anulação de item (POST /pdv/itens/anular): mesma situação
+  //    dos stepup-* acima, com outros nomes (respostas da contingência v2
+  //    §5.2). ──
+  static const stepupCredencialInvalida = 'stepup_credencial_invalida'; // 401
+  static const stepupBloqueado = 'stepup_bloqueado'; // 403
+  static const stepupNegado = 'stepup_negado'; // 403
+
+  // ── Idempotency-Key (respostas do catálogo local v2 §3.3). ──
+  /// 409: a primeira chamada com a chave ainda não terminou. O resultado é
+  /// desconhecido: esperar e repetir com a MESMA chave.
+  static const idempotencyInProgress = 'idempotency_in_progress';
+
+  /// 422: a chave já foi usada com outro corpo. Não é regra de negócio: algo
+  /// já pode ter sido gravado com ela.
+  static const idempotencyKeyReuse = 'idempotency_key_reuse';
+
+  /// 409: a venda já está registrada. Tratar como enviada.
+  static const vendaJaRegistrada = 'venda_ja_registrada';
+
   // ── Movimento de caixa / sangria (POST /pdv/caixas/{id}/movimentos) —
   //    contrato v3 §3.8. `code` LITERAL do corpo tipado (NÃO normalizar).
   //    Os stepup-* (401/403) acima são COMPARTILHADOS com o fechamento —
   //    a credencial de supervisor entra no corpo do mesmo jeito. ──
   static const sessionClosed = 'session-closed'; // 409 (sessão já fechada)
   static const movementIdempotencyConflict =
-      'movement-idempotency-conflict'; // 409 (mesma chave, conteúdo diferente)
+      'movement-idempotency-conflict'; // 409 antigo; hoje: idempotencyKeyReuse
   static const movementReasonRequired =
       'movement-reason-required'; // 422 (WITHDRAWAL sem reason)
   static const movementSupervisorRequired =

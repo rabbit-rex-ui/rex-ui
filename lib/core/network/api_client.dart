@@ -118,6 +118,12 @@ class ApiClient {
     );
   }
 
+  /// Rotas em que o servidor espera um terceiro (Focus, CA). O prazo dele é de
+  /// 15 s e o nginx corta em 30 s: com os 15 s padrão, o app desistiria antes
+  /// de receber a resposta. Usar em ativação, renovação, cancelamento e
+  /// consulta de nota.
+  static const tempoRotaLenta = Duration(seconds: 25);
+
   static Options idempotent(String key) =>
       Options(headers: {'Idempotency-Key': key});
 
@@ -125,7 +131,10 @@ class ApiClient {
   /// 401 (ver [AuthInterceptor]). Para rotas `permitAll` em que um token
   /// esquecido em memória só atrapalha — ex.: `POST /devices/activate`, onde
   /// um Bearer expirado vira 401 antes da ativação (respostas mTLS v1 §5).
-  static Options anonima() => Options(extra: const {'skipAuth': true});
+  static Options anonima({Duration? receiveTimeout}) => Options(
+    receiveTimeout: receiveTimeout,
+    extra: const {'skipAuth': true},
+  );
 }
 
 // ─── Mapeamento DioException → Failure ───
@@ -192,13 +201,19 @@ Failure _mapStatus(Response<dynamic> res) {
       // Preservamos o `code` para o repo rotear.
       final code401 = pd.code;
       if (code401 != null && !FailureCodes.ehSessaoInvalida(code401)) {
-        return BusinessRuleFailure(msg, code: code401, details: pd.extras);
+        return BusinessRuleFailure(
+          msg,
+          code: code401,
+          statusCode: 401,
+          details: pd.extras,
+        );
       }
       return NetworkFailure('Sessão expirada.', statusCode: 401, code: code401);
     case 403:
       return BusinessRuleFailure(
         msg,
         code: pd.code ?? _codeFromType(pd.type) ?? FailureCodes.semPermissao,
+        statusCode: 403,
         details: pd.extras,
       );
     case 404:
@@ -209,12 +224,14 @@ Failure _mapStatus(Response<dynamic> res) {
       return BusinessRuleFailure(
         msg,
         code: pd.code ?? _codeFromType(pd.type) ?? FailureCodes.conflito,
+        statusCode: 409,
         details: pd.extras,
       );
     case 422:
       return BusinessRuleFailure(
         msg,
         code: pd.code ?? _codeFromType(pd.type) ?? FailureCodes.regraNegocio,
+        statusCode: 422,
         details: pd.extras,
       );
     case 429:

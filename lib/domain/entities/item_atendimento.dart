@@ -48,6 +48,35 @@ class ItemAtendimento extends Equatable {
     );
   }
 
+  /// A parte desta linha a anular: [quantidade] e o desconto proporcional a ela.
+  /// Pedir a quantidade toda, ou mais, devolve a linha inteira.
+  ItemAtendimento parte(double quantidade) {
+    if (quantidade >= qtd) return this;
+    final desconto = descontoLinha;
+    return copyWith(
+      qtd: _arredondar(quantidade, 4),
+      descontoLinha: desconto == null
+          ? null
+          : _arredondar(desconto * quantidade / qtd, 2),
+    );
+  }
+
+  /// O que sobra da linha depois de tirar a [parte] anulada.
+  ItemAtendimento menos(ItemAtendimento parte) {
+    final desconto = descontoLinha;
+    return copyWith(
+      qtd: _arredondar(qtd - parte.qtd, 4),
+      descontoLinha: desconto == null
+          ? null
+          : _arredondar(desconto - (parte.descontoLinha ?? 0), 2),
+    );
+  }
+
+  /// Tira o resíduo do `double` (0,5 − 0,1 − 0,1…), que deixaria uma linha com
+  /// quantidade quase zero.
+  static double _arredondar(double v, int casas) =>
+      double.parse(v.toStringAsFixed(casas));
+
   ItemAtendimento copyWith({
     double? qtd,
     double? preco,

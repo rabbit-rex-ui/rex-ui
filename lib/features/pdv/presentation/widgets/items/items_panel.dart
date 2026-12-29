@@ -5,8 +5,7 @@ import 'package:rabbit_pdv/core/theme/app_colors.dart';
 import 'package:rabbit_pdv/domain/entities/atendimento.dart';
 import 'package:rabbit_pdv/domain/entities/item_atendimento.dart';
 import 'package:rabbit_pdv/domain/repositories/produtos_repository.dart';
-import 'package:rabbit_pdv/features/pdv/data/anulacao_repository.dart';
-import 'package:rabbit_pdv/features/pdv/presentation/controllers/caixa_session_controller.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/controllers/anulacoes.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/sessions_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/ui_controllers.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/items/anular_item_dialog.dart';
@@ -103,31 +102,26 @@ class _ItemsPanelState extends State<ItemsPanel> {
     );
   }
 
-  /// Gate de fraude: remover item exige liberação do supervisor. Abre o
-  /// diálogo e só remove do carrinho local quando o servidor responde 2xx.
-  Future<void> _confirmarAnulacao(ItemAtendimento item) async {
-    final caixa = Modular.get<CaixaSessionController>();
-    final cashSessionId = caixa.caixaSessao?.id;
-    if (cashSessionId == null) {
-      _toast('Caixa não está pronto. ${caixa.erro ?? "Aguarde a abertura."}');
+  /// Gate de fraude: reduzir ou remover item exige liberação do supervisor. O
+  /// carrinho só muda quando o servidor confirma. [item] é a linha inteira ou a
+  /// parte a anular.
+  Future<void> _anular(ItemAtendimento item) async {
+    if (_avisouTravado()) return;
+
+    final controller = Modular.get<Anulacoes>().iniciar(widget.session, [item]);
+    if (controller == null) {
+      _toast('Caixa não está pronto. Aguarde a abertura.');
       return;
     }
+    final anulou = await showAnularItens(context, controller: controller);
+    if (anulou) _toast('Item anulado e liberado.');
+  }
 
-    final resp = await showAnularItem(
-      context,
-      repo: Modular.get<AnulacaoRepository>(),
-      item: item,
-      cashSessionId: cashSessionId,
-      cartRef: widget.session.id,
-    );
-    if (!mounted || resp == null) return;
-
-    widget.sessions.removerItem(item.id);
-    _toast(
-      resp.idempotent
-          ? 'Item já estava anulado (liberação reaplicada).'
-          : 'Item anulado e liberado.',
-    );
+  /// Avisa por que o carrinho não muda, em vez de ignorar o toque.
+  bool _avisouTravado() {
+    if (!widget.session.travado) return false;
+    _toast('A venda deste atendimento já foi enviada. Os itens estão travados.');
+    return true;
   }
 
   void _toast(String msg) {
@@ -164,14 +158,14 @@ class _ItemsPanelState extends State<ItemsPanel> {
                     ? CartList(
                         items: widget.session.itens,
                         onAdjustQty: (item, delta) {
-                          // − que zeraria a linha = remoção → passa pelo gate.
-                          if (delta < 0 && (item.qtd + delta) <= 0) {
-                            _confirmarAnulacao(item);
+                          if (delta < 0) {
+                            _anular(item.parte(-delta));
                             return;
                           }
-                          widget.sessions.ajustarQtd(item.id, delta);
+                          if (_avisouTravado()) return;
+                          widget.sessions.aumentarQtd(item.id, delta);
                         },
-                        onRemove: _confirmarAnulacao,
+                        onRemove: _anular,
                       )
                     : _AtalhosView(
                         loadingCats: _loadingCats,

@@ -69,6 +69,11 @@ class BusinessRuleFailure extends Failure {
   /// Código curto pra roteamento na UI ("CAIXA_BLOQUEADO", "INDISPONIVEL").
   final String code;
 
+  /// Status HTTP da resposta; `null` em regras locais. Para rotear, use o
+  /// [code]: o status só separa a recusa do pedido (422) da recusa de quem
+  /// pediu (403).
+  final int? statusCode;
+
   /// Membros extras do ProblemDetail (RFC 9457 §3.2), além de type/title/
   /// status/detail/instance/code. Ex.: as recusas de cancelamento de nota
   /// trazem `motivo` e `orientacao`. Vazio quando o corpo não tem extras.
@@ -77,6 +82,7 @@ class BusinessRuleFailure extends Failure {
   const BusinessRuleFailure(
     super.message, {
     required this.code,
+    this.statusCode,
     this.details = const {},
     super.cause,
   });
@@ -88,7 +94,7 @@ class BusinessRuleFailure extends Failure {
   }
 
   @override
-  List<Object?> get props => [...super.props, code, details];
+  List<Object?> get props => [...super.props, code, statusCode, details];
 }
 
 class HardwareFailure extends Failure {

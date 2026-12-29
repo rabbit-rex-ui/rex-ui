@@ -8,6 +8,7 @@ import 'package:rabbit_pdv/core/widgets/app_button.dart';
 import 'package:rabbit_pdv/core/widgets/app_kbd.dart';
 import 'package:rabbit_pdv/domain/entities/atendimento.dart';
 import 'package:rabbit_pdv/domain/entities/cliente.dart';
+import 'package:rabbit_pdv/domain/enums/atendimento_status.dart';
 import 'package:rabbit_pdv/domain/enums/cliente_tipo.dart';
 
 class SidePanel extends StatelessWidget {
@@ -25,6 +26,7 @@ class SidePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final aConfirmar = session.status == AtendimentoStatus.aConfirmar;
 
     return Container(
       width: 340,
@@ -42,10 +44,19 @@ class SidePanel extends StatelessWidget {
             total: session.total,
           ),
           const Spacer(),
+          if (aConfirmar)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'Venda sem confirmação do servidor. Ela pode já estar '
+                'registrada: não refaça em outro atendimento.',
+                style: AppText.bodySm.copyWith(color: c.danger),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: AppButton(
-              label: 'Finalizar atendimento',
+              label: aConfirmar ? 'Confirmar venda' : 'Finalizar atendimento',
               variant: BtnVariant.primary,
               size: BtnSize.xl,
               icon: LucideIcons.check,

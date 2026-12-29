@@ -39,10 +39,27 @@ class _ScannerState extends State<Scanner> {
   bool _showDropdown = false;
   int _highlightedIdx = 0;
 
+  /// Último texto tratado. O [TextEditingController] também avisa quando só o
+  /// cursor se move, e isso não deve refazer a busca.
+  late String _textoAtual;
+
+  /// Muda a cada alteração do texto. A resposta de uma busca só vale se a
+  /// versão ainda for a mesma de quando ela saiu.
+  int _versaoTexto = 0;
+
+  /// Versão do texto a que [_results] corresponde.
+  int _versaoResultados = -1;
+
+  /// A lista está aberta e é do texto que está no campo? Sem isso, o Enter
+  /// poderia incluir um produto da busca anterior.
+  bool get _listaValeParaOTexto =>
+      _showDropdown && _results.isNotEmpty && _versaoResultados == _versaoTexto;
+
   @override
   void initState() {
     super.initState();
-    _input = TextEditingController(text: widget.controller.query);
+    _textoAtual = widget.controller.query;
+    _input = TextEditingController(text: _textoAtual);
     _input.addListener(_onInputChanged);
     widget.controller.addListener(_syncFromController);
   }
@@ -56,67 +73,97 @@ class _ScannerState extends State<Scanner> {
 
   void _onInputChanged() {
     final q = _input.text;
-    widget.controller.setQuery(q);
+    if (q == _textoAtual) return;
+    _textoAtual = q;
+    _versaoTexto++;
     _debounce?.cancel();
+    widget.controller.setQuery(q);
+
     if (q.trim().isEmpty) {
-      setState(() {
-        _results = const [];
-        _showDropdown = false;
-        _highlightedIdx = 0;
-      });
+      _fecharLista();
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 150), _runSearch);
   }
 
-  Future<void> _runSearch() async {
-    final q = _input.text;
-    final r = await widget.repo.buscar(q);
-    if (!mounted) return;
-    r.fold(
-      onOk: (list) {
-        setState(() {
-          _results = list;
-          _showDropdown = list.isNotEmpty;
-          _highlightedIdx = 0;
-        });
-      },
-      onErr: (_) {
-        setState(() {
-          _results = const [];
-          _showDropdown = false;
-        });
-      },
-    );
+  /// Fecha a lista e descarta a busca que estiver em andamento.
+  void _fecharLista() {
+    _debounce?.cancel();
+    _versaoTexto++;
+    setState(() {
+      _results = const [];
+      _showDropdown = false;
+      _highlightedIdx = 0;
+    });
   }
 
-  Future<void> _onSubmit() async {
-    final q = _input.text.trim();
-    if (q.isEmpty) return;
+  Future<void> _runSearch() async {
+    final versao = _versaoTexto;
+    final r = await widget.repo.buscar(_input.text);
+    // Resposta atrasada: o texto já é outro (ou o campo já foi enviado).
+    if (!mounted || versao != _versaoTexto) return;
 
-    // Se há dropdown aberto, Enter seleciona o highlighted.
-    if (_showDropdown && _results.isNotEmpty) {
-      final p = _results[_highlightedIdx.clamp(0, _results.length - 1)];
-      _commitProduto(p);
+    final encontrados = r.fold<List<Produto>>(
+      onOk: (list) => list.take(SearchResultsDropdown.maxVisiveis).toList(),
+      onErr: (_) => const [],
+    );
+    setState(() {
+      _results = encontrados;
+      _versaoResultados = versao;
+      _showDropdown = encontrados.isNotEmpty;
+      _highlightedIdx = 0;
+    });
+  }
+
+  void _onSubmit() {
+    final codigo = _input.text.trim();
+    if (codigo.isEmpty) return;
+
+    // Lista aberta para este texto: o Enter escolhe o item destacado.
+    if (_listaValeParaOTexto) {
+      _commitProduto(_results[_highlightedIdx.clamp(0, _results.length - 1)]);
       return;
     }
+    _lerCodigo(codigo);
+  }
 
-    // Senão, tenta pelo barcode.
-    final outcome = await widget.sessions.adicionarPorBarcode(q);
+  /// Consulta o código sem prender o leitor: o campo é liberado na hora, para
+  /// a próxima leitura não se juntar a esta.
+  Future<void> _lerCodigo(String codigo) async {
+    final atendimento = widget.sessions.active;
+    final leitura = widget.sessions.adicionarPorBarcode(codigo);
+    _input.clear();
+    widget.onAfterSubmit();
+
+    final outcome = await leitura;
     if (!mounted) return;
     if (outcome.sucesso) {
       widget.controller.flashSuccess();
-      _input.clear();
-      setState(() {
-        _results = const [];
-        _showDropdown = false;
-      });
-    } else {
-      widget.controller.flashError();
-      // Mantém o input para o operador corrigir.
-      _showToast(outcome.erro?.message ?? 'Produto não cadastrado');
+      return;
     }
-    widget.onAfterSubmit();
+
+    widget.controller.flashError();
+    final mesmaAba = widget.sessions.activeId == atendimento?.id;
+    if (mesmaAba) _devolverCodigo(codigo);
+
+    final aba = mesmaAba || atendimento == null
+        ? ''
+        : 'Atendimento #${atendimento.ordem.toString().padLeft(2, '0')} · ';
+    _showToast(
+      '$aba$codigo: ${outcome.erro?.message ?? 'Produto não cadastrado'}',
+      duracao: const Duration(seconds: 4),
+    );
+  }
+
+  /// Devolve ao campo um código recusado, para o operador corrigir. Vai todo
+  /// selecionado: a próxima leitura o substitui em vez de se somar a ele. Se o
+  /// operador já começou outra digitação, não mexe no campo.
+  void _devolverCodigo(String codigo) {
+    if (_input.text.isNotEmpty) return;
+    _input.value = TextEditingValue(
+      text: codigo,
+      selection: TextSelection(baseOffset: 0, extentOffset: codigo.length),
+    );
   }
 
   void _commitProduto(Produto p) {
@@ -124,10 +171,6 @@ class _ScannerState extends State<Scanner> {
     if (outcome.sucesso) {
       widget.controller.flashSuccess();
       _input.clear();
-      setState(() {
-        _results = const [];
-        _showDropdown = false;
-      });
     } else {
       widget.controller.flashError();
       _showToast(outcome.erro?.message ?? 'Não foi possível adicionar');
@@ -135,10 +178,13 @@ class _ScannerState extends State<Scanner> {
     widget.onAfterSubmit();
   }
 
-  void _showToast(String msg) {
+  void _showToast(
+    String msg, {
+    Duration duracao = const Duration(seconds: 2),
+  }) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+      SnackBar(content: Text(msg), duration: duracao),
     );
   }
 
@@ -159,9 +205,7 @@ class _ScannerState extends State<Scanner> {
       return KeyEventResult.handled;
     }
     if (key == 'Escape') {
-      setState(() {
-        _showDropdown = false;
-      });
+      _fecharLista();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -234,6 +278,9 @@ class _ScannerState extends State<Scanner> {
                     controller: _input,
                     focusNode: widget.focusNode,
                     autofocus: true,
+                    // Sem isto o Enter tira o foco do campo, e a leitura
+                    // seguinte se perde.
+                    onEditingComplete: () {},
                     onSubmitted: (_) => _onSubmit(),
                     style: AppText.monoMd.copyWith(
                       fontSize: 15,

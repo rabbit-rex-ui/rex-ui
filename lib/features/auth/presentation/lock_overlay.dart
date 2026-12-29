@@ -9,10 +9,12 @@ import 'package:rabbit_pdv/features/auth/domain/sessao_atual.dart';
 import 'package:rabbit_pdv/features/auth/presentation/login_controller.dart';
 import 'package:rabbit_pdv/features/pdv/data/assumir_caixa_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/caixa_repository.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/controllers/anulacoes.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/assumir_caixa_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/caixa_session_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/sessions_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/caixa/assumir_caixa_dialog.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/widgets/items/anular_item_dialog.dart';
 
 /// Overlay de bloqueio do terminal. Cobre o PDV sem desmontá-lo — o carrinho
 /// em memória é preservado. Exige re-autenticação pra liberar.
@@ -151,13 +153,37 @@ class _LockOverlayState extends State<LockOverlay> {
 
     // B optou por começar do zero → descarta o atendimento de A.
     if (!outcome.cartPreserved && ativo != null) {
-      sessions.fechar(ativo.id);
+      await _descartarAtendimento(overlay, sessions, ativo.id);
+      if (!mounted) return;
     }
 
     _limparCampos();
     await _rehidratarSessao();
     if (!mounted) return;
     _lock.unlock(); // libera sem navegar; token de B já vale em tudo
+  }
+
+  /// Descarta o atendimento de quem saiu. Com itens, exige o supervisor, como
+  /// ao fechar a aba. Sem a liberação, ou com a venda a confirmar, o atendimento
+  /// continua aberto: a posse do caixa já valeu e não depende dele.
+  Future<void> _descartarAtendimento(
+    OverlayState overlay,
+    SessionsController sessions,
+    String atendimentoId,
+  ) async {
+    final alvo = sessions.porId(atendimentoId);
+    if (alvo == null || alvo.travado) return;
+
+    if (!alvo.estaVazio) {
+      final controller = Modular.get<Anulacoes>().iniciar(alvo, alvo.itens);
+      if (controller == null) return;
+      final anulouTudo = await showAnularItensInOverlay(
+        overlay,
+        controller: controller,
+      );
+      if (!anulouTudo) return;
+    }
+    sessions.fechar(atendimentoId);
   }
 
   /// Descarta credenciais de quem autenticou mas não pode operar aqui, e

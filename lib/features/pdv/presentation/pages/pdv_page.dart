@@ -4,16 +4,20 @@ import 'package:flutter_modular/flutter_modular.dart';
 
 import 'package:rabbit_pdv/core/format/brl_formatter.dart';
 import 'package:rabbit_pdv/core/theme/app_colors.dart';
+import 'package:rabbit_pdv/domain/entities/atendimento.dart';
+import 'package:rabbit_pdv/domain/enums/atendimento_status.dart';
 import 'package:rabbit_pdv/domain/enums/cliente_tipo.dart';
 import 'package:rabbit_pdv/domain/repositories/produtos_repository.dart';
 import 'package:rabbit_pdv/features/pagamento/presentation/controllers/payment_session_store.dart';
 import 'package:rabbit_pdv/features/pagamento/presentation/pages/payment_modal.dart';
 import 'package:rabbit_pdv/features/pdv/data/caixa_repository.dart';
 import 'package:rabbit_pdv/features/pdv/data/dto/movimento_caixa_dtos.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/controllers/anulacoes.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/caixa_session_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/sessions_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/ui_controllers.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/dialogs/sangria_dialog.dart';
+import 'package:rabbit_pdv/features/pdv/presentation/widgets/items/anular_item_dialog.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/items/items_panel.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/scanner/scanner.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/semaforo_teto.dart';
@@ -22,7 +26,6 @@ import 'package:rabbit_pdv/features/pdv/presentation/widgets/side_panel/side_pan
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/tabs/tabs_bar.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/widgets/topbar/topbar.dart';
 import 'package:rabbit_pdv/features/pdv/data/mappers/venda_request_mapper.dart';
-import 'package:rabbit_pdv/features/pdv/data/vendas_repository.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/finalizar_venda.dart';
 
 /// Tela completa do PDV. Layout 1280×800 conforme `docs/03-layout.md`.
@@ -40,7 +43,7 @@ class PdvPage extends StatefulWidget {
 
 class _PdvPageState extends State<PdvPage> {
   late final CaixaSessionController caixaSession;
-  late final VendasRepository vendasRepo;
+  late final FinalizadorVendas vendas;
   late final SessionsController sessions;
   late final ViewController view;
   late final ScannerController scanner;
@@ -61,7 +64,7 @@ class _PdvPageState extends State<PdvPage> {
     theme = Modular.get<ThemeController>();
     repo = Modular.get<ProdutosRepository>();
     caixaSession = Modular.get<CaixaSessionController>();
-    vendasRepo = Modular.get<VendasRepository>();
+    vendas = Modular.get<FinalizadorVendas>();
     paymentStore = Modular.get<PaymentSessionStore>();
 
     // Dispara login + abertura de caixa (auto-bootstrap do controller).
@@ -149,7 +152,26 @@ class _PdvPageState extends State<PdvPage> {
 
   Future<void> _finalizar() async {
     final ativo = sessions.active;
-    if (ativo == null || ativo.estaVazio) return;
+    if (ativo == null) return;
+
+    if (vendas.enviando(ativo.id)) {
+      _toast('Aguarde: a venda está sendo enviada.');
+      return;
+    }
+    // Sem resposta no envio anterior: repete a MESMA venda, sem reabrir o
+    // pagamento.
+    if (ativo.status == AtendimentoStatus.aConfirmar) {
+      _toast('Confirmando a venda…');
+      _mostrarResultado(ativo.id, await vendas.reenviar(ativo.id));
+      return;
+    }
+
+    // Fechar agora deixaria o item ainda em consulta fora da cobrança.
+    if (sessions.temLeituraPendente(ativo.id)) {
+      _toast('Aguarde: ainda há uma leitura em andamento.');
+      return;
+    }
+    if (ativo.estaVazio) return;
 
     // Guard: sem caixa/login pronto, não dá pra vender.
     if (!caixaSession.pronto || caixaSession.cashierId == null) {
@@ -173,10 +195,9 @@ class _PdvPageState extends State<PdvPage> {
       controller: controller,
       onCancelSave: () => paymentStore.save(alvo.id, controller),
     );
-    if (!mounted) return;
 
-    if (pagamentos == null) {
-      sessions.retomarDigitacao();
+    if (!mounted || pagamentos == null) {
+      sessions.retomarDigitacao(alvo.id);
       _focusScanner();
       return;
     }
@@ -197,13 +218,18 @@ class _PdvPageState extends State<PdvPage> {
       headerDiscount: alvo.desconto, // ⚠️ último a confirmar (ver abaixo)
     );
 
-    final outcome = await finalizarVenda(vendasRepo, req);
-    if (!mounted) return;
+    _mostrarResultado(alvo.id, await vendas.enviar(alvo.id, req, pagamentos));
+  }
+
+  /// O carrinho já foi atualizado pelo [FinalizadorVendas]; aqui só a tela.
+  void _mostrarResultado(String atendimentoId, FinalizarVendaOutcome? outcome) {
+    if (outcome is VendaConcluida || outcome is VendaJaRegistrada) {
+      paymentStore.descartar(atendimentoId); // limpa a config de pagamento
+    }
+    if (!mounted || outcome == null) return;
 
     switch (outcome) {
       case VendaConcluida(:final venda):
-        paymentStore.descartar(alvo.id); // limpa a config de pagamento
-        sessions.finalizarVenda(pagamentos);
         // Atualiza o semáforo com o teto pós-venda (ignora ausência).
         caixaSession.aplicarTeto(venda.cashCeilingStatus);
         _focusScanner();
@@ -212,9 +238,17 @@ class _PdvPageState extends State<PdvPage> {
           'Total R\$ ${venda.total.toStringAsFixed(2)}'
           '${venda.change > 0 ? " · Troco R\$ ${venda.change.toStringAsFixed(2)}" : ""}',
         );
+      case VendaJaRegistrada():
+        _focusScanner();
+        _toast('Venda confirmada: ela já estava registrada no servidor.');
+      case VendaAConfirmar(:final failure):
+        _toast(
+          'Venda a confirmar. ${failure.message} '
+          'Não refaça a venda: use F5 para confirmar.',
+          duracao: const Duration(seconds: 8),
+        );
       case CaixaBloqueado(:final mensagem):
         // §6.3 — caixa Imediata no teto: oferece a sangria para desbloquear.
-        sessions.retomarDigitacao();
         _focusScanner();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -224,17 +258,51 @@ class _PdvPageState extends State<PdvPage> {
           ),
         );
       case SessaoExpirada():
-        sessions.retomarDigitacao();
         _toast('Sessão expirada. Refaça o login.');
       case VendaRejeitada(:final failure):
-        sessions.retomarDigitacao();
         _toast('Venda recusada: ${failure.message}');
     }
   }
 
-  void _toast(String msg) {
+  /// Fecha uma aba. Com itens, o supervisor libera a anulação de todos antes:
+  /// fechar a aba é outra forma de tirar item do carrinho.
+  Future<void> _fecharAtendimento(Atendimento alvo) async {
+    if (alvo.travado) {
+      _toast(
+        alvo.status == AtendimentoStatus.aConfirmar
+            ? 'Confirme a venda (F5) antes de fechar este atendimento.'
+            : 'Aguarde: a venda está sendo enviada.',
+      );
+      return;
+    }
+    if (sessions.temLeituraPendente(alvo.id)) {
+      _toast('Aguarde: ainda há uma leitura em andamento.');
+      return;
+    }
+
+    if (!alvo.estaVazio) {
+      final controller = Modular.get<Anulacoes>().iniciar(alvo, alvo.itens);
+      if (controller == null) {
+        _toast('Caixa não está pronto. Aguarde a abertura.');
+        return;
+      }
+      final anulouTudo = await showAnularItens(context, controller: controller);
+      if (!mounted) return;
+      if (!anulouTudo) {
+        _focusScanner();
+        return;
+      }
+    }
+    sessions.fechar(alvo.id);
+    _focusScanner();
+  }
+
+  void _toast(
+    String msg, {
+    Duration duracao = const Duration(seconds: 3),
+  }) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+      SnackBar(content: Text(msg), duration: duracao),
     );
   }
 
@@ -248,7 +316,7 @@ class _PdvPageState extends State<PdvPage> {
         child: Column(
           children: [
             Topbar(clock: clock, theme: theme),
-            TabsBar(sessions: sessions),
+            TabsBar(sessions: sessions, onFechar: _fecharAtendimento),
             Expanded(
               child: ListenableBuilder(
                 listenable: sessions,

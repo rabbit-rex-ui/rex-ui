@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:rabbit_pdv/core/failures/failure.dart';
+import 'package:rabbit_pdv/core/result/result.dart';
 import 'package:rabbit_pdv/domain/entities/atendimento.dart';
 import 'package:rabbit_pdv/domain/entities/cliente.dart';
+import 'package:rabbit_pdv/domain/entities/item_atendimento.dart';
 import 'package:rabbit_pdv/domain/entities/pagamento.dart';
 import 'package:rabbit_pdv/domain/entities/produto.dart';
 import 'package:rabbit_pdv/domain/enums/atendimento_status.dart';
@@ -48,6 +50,14 @@ class SessionsController extends ChangeNotifier {
   final String _operadorId;
   final _uuid = const Uuid();
   int _proximaOrdem = 1;
+  bool _descartado = false;
+
+  /// Termina quando a última leitura recebida terminar. Cada leitura espera a
+  /// anterior, para os itens entrarem no carrinho na ordem em que foram lidos.
+  Future<void> _fimDaFila = Future<void>.value();
+
+  /// Leituras ainda sem resposta, por atendimento.
+  final Map<String, int> _leiturasPendentes = {};
 
   /// Lista de atendimentos abertos (não inclui pagos/cancelados).
   final List<Atendimento> _sessions = [];
@@ -62,6 +72,12 @@ class SessionsController extends ChangeNotifier {
       (s) => s.id == _activeId,
       orElse: () => _sessions.first,
     );
+  }
+
+  /// Atendimento aberto com este id, ou `null` se já saiu da lista.
+  Atendimento? porId(String id) {
+    final idx = _sessions.indexWhere((s) => s.id == id);
+    return idx < 0 ? null : _sessions[idx];
   }
 
   // ---- Bootstrap -----------------------------------------------------------
@@ -112,9 +128,19 @@ class SessionsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fecha (cancela) um atendimento. Retorna a próxima aba ativa.
-  /// Se sobrou nenhuma, cria uma nova vazia.
-  void fechar(String id) {
+  /// Fecha um atendimento VAZIO. Devolve `false`, sem fechar, se ainda há itens
+  /// (descartá-los exige o supervisor: anule-os antes) ou se a venda está em
+  /// pagamento ou a confirmar.
+  bool fechar(String id) {
+    final alvo = porId(id);
+    if (alvo == null || alvo.travado || !alvo.estaVazio) return false;
+    _remover(id);
+    return true;
+  }
+
+  /// Tira o atendimento da lista e ativa o vizinho. Se sobrou nenhum, cria um
+  /// novo vazio.
+  void _remover(String id) {
     final idx = _sessions.indexWhere((s) => s.id == id);
     if (idx < 0) return;
 
@@ -150,10 +176,13 @@ class SessionsController extends ChangeNotifier {
     final idx = _sessions.indexWhere((s) => s.id == _activeId);
     if (idx < 0) return;
 
-    // Marca o atual como aguardando.
-    _sessions[idx] = _sessions[idx].marcarComoStatus(
-      AtendimentoStatus.aguardando,
-    );
+    // Marca o atual como aguardando. O travado mantém o status: é ele que
+    // impede mudar uma venda já enviada.
+    if (!_sessions[idx].travado) {
+      _sessions[idx] = _sessions[idx].marcarComoStatus(
+        AtendimentoStatus.aguardando,
+      );
+    }
 
     // Procura outro atendimento para assumir o foco (qualquer um != atual).
     final proximoIdx = _sessions.indexWhere((s) => s.id != _activeId);
@@ -187,87 +216,135 @@ class SessionsController extends ChangeNotifier {
     _mutateActive((a) => a.marcarComoStatus(AtendimentoStatus.pronto));
   }
 
-  /// Volta o ativo para digitando (saindo do modal de pagamento sem
-  /// confirmar).
-  void retomarDigitacao() {
-    _mutateActive((a) => a.marcarComoStatus(AtendimentoStatus.digitando));
+  /// O envio da venda terminou sem resposta: trava o atendimento até o reenvio.
+  void marcarAConfirmar(String atendimentoId) {
+    final idx = _sessions.indexWhere((s) => s.id == atendimentoId);
+    if (idx < 0) return;
+    _sessions[idx] = _sessions[idx].marcarComoStatus(
+      AtendimentoStatus.aConfirmar,
+    );
+    notifyListeners();
   }
 
-  /// Finaliza a venda do atendimento ativo. Marca como `pago`, remove da
-  /// lista de abertos e abre um novo vazio se ficou nenhum.
+  /// Reabre para digitação um atendimento cujo pagamento não se concluiu.
+  ///
+  /// Recebe o id porque o operador pode ter trocado de aba enquanto a venda
+  /// era enviada. Fora da aba ativa, volta como `aguardando` (invariante #3).
+  void retomarDigitacao(String atendimentoId) {
+    final idx = _sessions.indexWhere((s) => s.id == atendimentoId);
+    if (idx < 0) return;
+    _sessions[idx] = _sessions[idx].marcarComoStatus(
+      atendimentoId == _activeId
+          ? AtendimentoStatus.digitando
+          : AtendimentoStatus.aguardando,
+    );
+    notifyListeners();
+  }
+
+  /// Conclui a venda de [atendimentoId]: remove da lista de abertos e abre um
+  /// novo vazio se ficou nenhum. Recebe o id pelo mesmo motivo de
+  /// [retomarDigitacao]: remover "o ativo" poderia apagar o carrinho de outro
+  /// cliente.
   ///
   /// Os [pagamentos] são gerados pelo modal de pagamento; aqui eles ainda
   /// não são persistidos individualmente (Pagamento Repository virá no
   /// Passo de integração com backend). Por enquanto só sinalizamos.
-  void finalizarVenda(List<Pagamento> pagamentos) {
-    if (_activeId == null) return;
-    final idx = _sessions.indexWhere((s) => s.id == _activeId);
-    if (idx < 0) return;
-
+  void finalizarVenda(String atendimentoId, List<Pagamento> pagamentos) {
     // TODO: persistir pagamentos via PagamentoRepository (futuro).
     // TODO: enviar comando de impressão de cupom (futuro).
 
-    _sessions.removeAt(idx);
-
-    if (_sessions.isEmpty) {
-      // Mantém invariante: sempre há ao menos um atendimento aberto.
-      final novo = Atendimento.novo(
-        id: _uuid.v7(),
-        ordem: _proximaOrdem++,
-        operadorId: _operadorId,
-      );
-      _sessions.add(novo);
-      _activeId = novo.id;
-    } else {
-      // Ativa o vizinho à esquerda, ou o primeiro.
-      final novoIdx = idx > 0 ? idx - 1 : 0;
-      _activeId = _sessions[novoIdx].id;
-      final s = _sessions[novoIdx];
-      if (s.status == AtendimentoStatus.aguardando) {
-        _sessions[novoIdx] = s.marcarComoStatus(AtendimentoStatus.digitando);
-      }
-    }
-
-    notifyListeners();
+    _remover(atendimentoId);
   }
 
   // ---- Itens ---------------------------------------------------------------
 
-  /// Adiciona um produto via leitor / busca / atalhos. Retorna outcome
-  /// para a UI fazer flash + toast.
-  Future<AddItemOutcome> adicionarPorBarcode(String codigo) async {
-    final r = await _repo.porBarcode(codigo);
-    return r.fold(
-      onOk: (produto) {
-        _mutateActive((a) => a.addProduto(produto));
-        return AddItemOutcome.ok(produto);
-      },
-      onErr: (f) => AddItemOutcome.fail(f),
-    );
+  /// Há leitura deste atendimento ainda sem resposta? Enquanto houver, a venda
+  /// não pode ser finalizada: o item ficaria fora da cobrança.
+  bool temLeituraPendente(String atendimentoId) =>
+      _leiturasPendentes.containsKey(atendimentoId);
+
+  /// Adiciona o produto do código lido. O item vai para o atendimento que
+  /// estava ativo **na hora da leitura**, mesmo que o operador troque de aba
+  /// antes da resposta. Retorna outcome para a UI fazer flash + toast.
+  Future<AddItemOutcome> adicionarPorBarcode(String codigo) {
+    final atendimentoId = _activeId;
+    if (atendimentoId == null) {
+      return Future.value(const AddItemOutcome.fail(_atendimentoFechado));
+    }
+
+    _leiturasPendentes.update(atendimentoId, (n) => n + 1, ifAbsent: () => 1);
+    final leitura = _processarLeitura(codigo, atendimentoId, _fimDaFila);
+    // Uma leitura que falhe de forma inesperada não pode travar as próximas.
+    _fimDaFila = leitura.then<void>((_) {}, onError: (Object _) {});
+    return leitura;
+  }
+
+  /// A consulta sai na hora; só a entrada no carrinho espera a vez. Assim uma
+  /// resposta lenta não soma o seu tempo ao das leituras seguintes.
+  Future<AddItemOutcome> _processarLeitura(
+    String codigo,
+    String atendimentoId,
+    Future<void> anterior,
+  ) async {
+    try {
+      final consulta = _consultar(codigo);
+      await anterior;
+      final resultado = await consulta;
+      return resultado.fold<AddItemOutcome>(
+        onOk: (produto) => _incluirProduto(atendimentoId, produto),
+        onErr: AddItemOutcome.fail,
+      );
+    } finally {
+      _baixarLeituraPendente(atendimentoId);
+    }
+  }
+
+  /// Consulta que nunca lança: o erro inesperado também vira [Failure].
+  Future<Result<Produto, Failure>> _consultar(String codigo) async {
+    try {
+      return await _repo.porBarcode(codigo);
+    } on Object catch (e) {
+      return Err<Produto, Failure>(
+        UnknownFailure('Falha ao consultar o produto', cause: e),
+      );
+    }
+  }
+
+  void _baixarLeituraPendente(String atendimentoId) {
+    final restantes = (_leiturasPendentes[atendimentoId] ?? 0) - 1;
+    if (restantes > 0) {
+      _leiturasPendentes[atendimentoId] = restantes;
+    } else {
+      _leiturasPendentes.remove(atendimentoId);
+    }
   }
 
   /// Adiciona produto já resolvido (vindo do dropdown de busca ou do grid
   /// de atalhos).
   AddItemOutcome adicionarProduto(Produto produto, {double? qtd}) {
+    final atendimentoId = _activeId;
+    if (atendimentoId == null) {
+      return const AddItemOutcome.fail(_atendimentoFechado);
+    }
     if (!produto.ativo || !produto.temPreco) {
       return const AddItemOutcome.fail(
         BusinessRuleFailure('Produto não disponível', code: 'INDISPONIVEL'),
       );
     }
-    _mutateActive((a) => a.addProduto(produto, qtd: qtd));
-    return AddItemOutcome.ok(produto);
+    return _incluirProduto(atendimentoId, produto, qtd: qtd);
   }
 
-  void ajustarQtd(int itemId, double delta) {
-    _mutateActive((a) => a.ajustarQtd(itemId, delta));
+  void aumentarQtd(int itemId, double delta) {
+    _mutateActive((a) => a.aumentarQtd(itemId, delta));
   }
 
-  void removerItem(int itemId) {
-    _mutateActive((a) => a.removeItem(itemId));
-  }
-
-  void limparItens() {
-    _mutateActive((a) => a.limparItens());
+  /// Única saída de item do carrinho: o servidor já registrou a anulação de
+  /// [anulado], liberada pelo supervisor.
+  void baixarAnulado(String atendimentoId, ItemAtendimento anulado) {
+    final idx = _sessions.indexWhere((s) => s.id == atendimentoId);
+    if (idx < 0) return;
+    _sessions[idx] = _sessions[idx].baixarAnulado(anulado);
+    notifyListeners();
   }
 
   // ---- Cliente / desconto --------------------------------------------------
@@ -282,10 +359,59 @@ class SessionsController extends ChangeNotifier {
 
   // ---- Helpers privados ----------------------------------------------------
 
+  static const _atendimentoFechado = BusinessRuleFailure(
+    'O atendimento foi fechado. Item não incluído.',
+    code: 'ATENDIMENTO_FECHADO',
+  );
+
+  static const _atendimentoEmPagamento = BusinessRuleFailure(
+    'Atendimento em pagamento. Item não incluído.',
+    code: 'ATENDIMENTO_EM_PAGAMENTO',
+  );
+
+  static const _vendaAConfirmar = BusinessRuleFailure(
+    'Venda a confirmar. Item não incluído.',
+    code: 'VENDA_A_CONFIRMAR',
+  );
+
+  /// Ponto único de entrada de produto no carrinho. Recusa atendimento travado:
+  /// a venda já foi montada, e o item sairia sem ser cobrado.
+  AddItemOutcome _incluirProduto(
+    String atendimentoId,
+    Produto produto, {
+    double? qtd,
+  }) {
+    final idx = _sessions.indexWhere((s) => s.id == atendimentoId);
+    if (idx < 0) return const AddItemOutcome.fail(_atendimentoFechado);
+
+    final atendimento = _sessions[idx];
+    if (atendimento.travado) {
+      return atendimento.status == AtendimentoStatus.aConfirmar
+          ? const AddItemOutcome.fail(_vendaAConfirmar)
+          : const AddItemOutcome.fail(_atendimentoEmPagamento);
+    }
+
+    _sessions[idx] = atendimento.addProduto(produto, qtd: qtd);
+    notifyListeners();
+    return AddItemOutcome.ok(produto);
+  }
+
+  @override
+  void dispose() {
+    _descartado = true;
+    super.dispose();
+  }
+
+  /// Uma resposta pode chegar depois do descarte (ex.: saída da tela).
+  @override
+  void notifyListeners() {
+    if (!_descartado) super.notifyListeners();
+  }
+
   void _mutateActive(Atendimento Function(Atendimento) f) {
     if (_activeId == null) return;
     final idx = _sessions.indexWhere((s) => s.id == _activeId);
-    if (idx < 0) return;
+    if (idx < 0 || _sessions[idx].travado) return;
     _sessions[idx] = f(_sessions[idx]);
     notifyListeners();
   }
