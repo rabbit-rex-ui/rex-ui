@@ -11,14 +11,18 @@ dependencies:
   flutter:
     sdk: flutter
 
+  # Segurado na 9.x: a 10.0 troca o armazenamento no Windows (Credential
+  # Manager → arquivo) sem migração documentada; terminais ativados perderiam
+  # a chave. Decidir junto com o store CNG de produção.
   flutter_secure_storage: ^9.2.4
   qr_flutter: ^4.1.0
 
   # DI + módulos. Usado apenas como container, sem acoplar controllers a ele.
-  flutter_modular: ^6.3.4
+  # Segurado na 6.x: a 7.0 é uma reescrita completa (sem a fachada Modular).
+  flutter_modular: ^6.4.1
 
   # HTTP. Interceptors para auth, retry e logging.
-  dio: ^5.7.0
+  dio: ^5.11.1
 
   # Persistência local (SQLite) — apenas catálogo. Habilitar no passo de cache.
   # drift: ^2.20.0
@@ -26,31 +30,31 @@ dependencies:
   # sqlite3_flutter_libs: ^0.5.24
 
   # Preferências e secrets locais.
-  shared_preferences: ^2.3.2
+  shared_preferences: ^2.5.6
 
   # Diretórios canônicos por plataforma (logs, dados, cache).
-  path_provider: ^2.1.5
+  path_provider: ^2.1.6
 
   # Iconografia stroke-pure que casa com o design.
-  lucide_icons_flutter: ^3.0.5
+  lucide_icons_flutter: ^3.1.25
 
   # Utilitários.
-  collection: ^1.18.0
-  equatable: ^2.0.5
-  uuid: ^4.5.1
+  equatable: ^2.1.0
+  uuid: ^4.6.0
 
-  # Logger leve.
-  logging: ^1.3.0
+  # Chave EC P-256 e CSR do terminal (DevTerminalKeyStore).
+  pointycastle: ^4.0.0
 
-  # Lock de single-flight no refresh de token.
-  synchronized: ^3.4.1
-  pointycastle: ^3.9.1
+  # Leitura do XML da NFC-e para montar o cupom (guia fiscal v2.2 §9.2).
+  xml: ^7.0.1
+
+  # Impressão RAW no spooler do Windows (winspool.drv via dart:ffi).
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
-  mocktail: ^1.0.4
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true
