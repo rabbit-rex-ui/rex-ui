@@ -44,7 +44,7 @@ class SystemHealthReport {
   bool get ok => !issues.any((i) => i.severity == HealthSeverity.error);
 }
 
-/// Verificações executadas no boot do app, antes de mostrar a UI.
+/// Verificações executadas no boot do app, com a abertura já na tela.
 ///
 /// **Filosofia:** quanto antes detectamos algo ruim, mais cedo o operador
 /// (ou nosso sistema de log) sabe. Tudo aqui deve ser **rápido** (< 1s

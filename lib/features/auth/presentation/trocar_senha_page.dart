@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:rabbit_pdv/core/theme/app_colors.dart';
+import 'package:rabbit_pdv/core/widgets/app_brand.dart';
 import 'package:rabbit_pdv/features/auth/presentation/trocar_senha_controller.dart';
 
 class TrocarSenhaPage extends StatefulWidget {
@@ -69,11 +70,15 @@ class _TrocarSenhaPageState extends State<TrocarSenhaPage> {
     return Scaffold(
       backgroundColor: colors.bg,
       body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) => _card(colors),
+        // Rola em janela baixa: com aviso e erro, o cartão passa da altura.
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => _card(colors),
+            ),
           ),
         ),
       ),
@@ -95,7 +100,7 @@ class _TrocarSenhaPageState extends State<TrocarSenhaPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: _brandMark(colors)),
+          const Center(child: AppBrandVertical()),
           const SizedBox(height: 24),
           Text(
             'Trocar senha',
@@ -202,57 +207,6 @@ class _TrocarSenhaPageState extends State<TrocarSenhaPage> {
       color: colors.textMute,
     ),
   );
-
-  Widget _brandMark(AppColors colors) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 34,
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.accent,
-            borderRadius: BorderRadius.circular(34 / 4),
-          ),
-          child: Text(
-            'R',
-            style: TextStyle(
-              color: colors.accentInk,
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              height: 1,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Rabbit PDV',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colors.text,
-                height: 1.2,
-              ),
-            ),
-            Text(
-              'Loja 01 · Caixa 03',
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w500,
-                color: colors.textMute,
-                height: 1.2,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   Widget _submitButton(AppColors colors, bool loading) {
     return Semantics(

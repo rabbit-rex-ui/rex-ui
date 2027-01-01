@@ -39,6 +39,11 @@ class Win32Window {
   // Show the current window. Returns true if the window was successfully shown.
   bool Show();
 
+  // Removes the title bar and borders and covers the whole current monitor,
+  // taskbar included. The window is not topmost, so Alt+Tab keeps working. From
+  // here on it follows changes of resolution, scale and monitor.
+  void EnterFullScreen();
+
   // Release OS resources associated with window.
   void Destroy();
 
@@ -84,6 +89,11 @@ class Win32Window {
                                   WPARAM const wparam,
                                   LPARAM const lparam) noexcept;
 
+  // Makes the window cover its current monitor. Does nothing while minimized:
+  // the window is fitted when it is restored. |extra_flags| are added to the
+  // SetWindowPos flags.
+  void FitToMonitor(UINT extra_flags = 0);
+
   // Retrieves a class instance pointer for |window|
   static Win32Window* GetThisFromHandle(HWND const window) noexcept;
 
@@ -91,6 +101,8 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;
+
+  bool full_screen_ = false;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

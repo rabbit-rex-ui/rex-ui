@@ -37,6 +37,14 @@ int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
 }
 
+// Full bounds of |monitor| in physical pixels, including the taskbar area.
+RECT GetMonitorBounds(HMONITOR monitor) {
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  GetMonitorInfo(monitor, &info);
+  return info.rcMonitor;
+}
+
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 // This API is only needed for PerMonitor V1 awareness mode.
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
@@ -153,6 +161,23 @@ bool Win32Window::Show() {
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }
 
+void Win32Window::EnterFullScreen() {
+  if (!window_handle_ || full_screen_) {
+    return;
+  }
+  full_screen_ = true;
+
+  // WS_POPUP has no title bar or borders. The other two styles keep closing and
+  // minimizing available from the taskbar.
+  LONG_PTR style = GetWindowLongPtr(window_handle_, GWL_STYLE);
+  style &= ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW | WS_MAXIMIZE);
+  style |= static_cast<LONG_PTR>(WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX);
+  SetWindowLongPtr(window_handle_, GWL_STYLE, style);
+
+  // The new style only takes effect with SWP_FRAMECHANGED.
+  FitToMonitor(SWP_FRAMECHANGED);
+}
+
 // static
 LRESULT CALLBACK Win32Window::WndProc(HWND const window,
                                       UINT const message,
@@ -188,6 +213,10 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_DPICHANGED: {
+      if (full_screen_) {
+        FitToMonitor();
+        return 0;
+      }
       auto newRectSize = reinterpret_cast<RECT*>(lparam);
       LONG newWidth = newRectSize->right - newRectSize->left;
       LONG newHeight = newRectSize->bottom - newRectSize->top;
@@ -197,7 +226,18 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
+
+    case WM_DISPLAYCHANGE:
+      if (full_screen_) {
+        FitToMonitor();
+      }
+      return 0;
+
     case WM_SIZE: {
+      // The monitor may have changed while the window was minimized.
+      if (full_screen_ && wparam != SIZE_MINIMIZED) {
+        FitToMonitor();
+      }
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
         // Size and position the child window.
@@ -219,6 +259,21 @@ Win32Window::MessageHandler(HWND hwnd,
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
+}
+
+void Win32Window::FitToMonitor(UINT extra_flags) {
+  if (!window_handle_ || IsIconic(window_handle_)) {
+    return;
+  }
+  const RECT bounds = GetMonitorBounds(
+      MonitorFromWindow(window_handle_, MONITOR_DEFAULTTONEAREST));
+  // The query can fail while a monitor is being disconnected.
+  if (IsRectEmpty(&bounds)) {
+    return;
+  }
+  SetWindowPos(window_handle_, nullptr, bounds.left, bounds.top,
+               bounds.right - bounds.left, bounds.bottom - bounds.top,
+               SWP_NOZORDER | SWP_NOACTIVATE | extra_flags);
 }
 
 void Win32Window::Destroy() {

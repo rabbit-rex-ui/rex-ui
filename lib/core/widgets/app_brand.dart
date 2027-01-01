@@ -1,72 +1,40 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:rabbit_pdv/core/theme/app_colors.dart';
-import 'package:rabbit_pdv/core/theme/app_text.dart';
-
-enum BrandSize { sm, md, lg }
-
-/// Logotipo + nome + identificação da loja/caixa.
+/// Logo da barra superior: com o nome ao lado quando a janela comporta, só o
+/// símbolo nas menores.
 class AppBrand extends StatelessWidget {
-  final BrandSize size;
-  final String loja;
-  final String caixa;
+  const AppBrand({super.key});
 
-  const AppBrand({
-    super.key,
-    this.size = BrandSize.md,
-    this.loja = 'Loja 01',
-    this.caixa = 'Caixa 03',
-  });
-
-  double get _logoSize => switch (size) {
-    BrandSize.sm => 26,
-    BrandSize.md => 30,
-    BrandSize.lg => 34,
-  };
+  static const _larguraComNome = 1200;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: _logoSize,
-          height: _logoSize,
-          decoration: BoxDecoration(
-            color: c.accent,
-            borderRadius: BorderRadius.circular(_logoSize / 4),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            'R',
-            style: TextStyle(
-              color: c.accentInk,
-              fontFamily: 'Inter',
-              fontSize: _logoSize * 0.55,
-              fontWeight: FontWeight.w700,
-              height: 1,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Rabbit PDV',
-              style: AppText.body.copyWith(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: c.text,
-                height: 1.2,
-              ),
-            ),
-          ],
-        ),
-      ],
+    final comNome = MediaQuery.sizeOf(context).width >= _larguraComNome;
+    return Image.asset(
+      _arquivo(context, comNome ? 'horizontal' : 'simbolo'),
+      width: comNome ? 167 : 44,
+      height: comNome ? 36 : 37,
+      semanticLabel: 'Rabbit Rex',
     );
   }
+}
+
+/// Logo com o nome embaixo, para as telas de acesso.
+class AppBrandVertical extends StatelessWidget {
+  const AppBrandVertical({super.key});
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    _arquivo(context, 'vertical'),
+    width: 123,
+    height: 96,
+    semanticLabel: 'Rabbit Rex',
+  );
+}
+
+/// Versão do logo que combina com o tema. Os PNG têm exatamente o tamanho em
+/// que aparecem (1x, 2x e 3x): se o tamanho mudar, gere-os de novo dos SVG.
+String _arquivo(BuildContext context, String formato) {
+  final escuro = Theme.of(context).brightness == Brightness.dark;
+  return 'assets/logo/$formato-fundo-${escuro ? 'escuro' : 'claro'}.png';
 }

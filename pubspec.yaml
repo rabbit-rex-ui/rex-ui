@@ -64,6 +64,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  assets:
+    - assets/logo/
+    - assets/splash/
+
   # Fontes locais (recomendado pelo doc — sem rede em runtime).
   # Baixar os .ttf de https://fonts.google.com e colocar em assets/fonts/.
   # Após baixar, descomentar abaixo:
