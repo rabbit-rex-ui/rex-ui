@@ -61,8 +61,10 @@ extension PedidoStatusAcoes on PedidoStatus {
       PedidoAcao.concluir,
       PedidoAcao.pagamentoRecusado,
     ],
-    PedidoStatus.naoEntregue => const [PedidoAcao.devolver],
-    PedidoStatus.pagamentoRecusado => const [PedidoAcao.devolver],
+    // `devolver` é omitido de propósito: o Rex 1.0.9 exige a conferência do que
+    // voltou, e essa tela só existe no ERP web. Sem ela, a ação daria 400.
+    PedidoStatus.naoEntregue => const [],
+    PedidoStatus.pagamentoRecusado => const [],
     PedidoStatus.concluido => const [],
     PedidoStatus.cancelado => const [],
     PedidoStatus.devolvido => const [],

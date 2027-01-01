@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_modular/flutter_modular.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:rabbit_pdv/core/auth/lock_controller.dart';
 import 'package:rabbit_pdv/core/format/time_formatter.dart';
+import 'package:rabbit_pdv/core/navegador/erp_web.dart';
+import 'package:rabbit_pdv/core/result/result.dart';
 import 'package:rabbit_pdv/core/theme/app_colors.dart';
 import 'package:rabbit_pdv/core/theme/app_text.dart';
 import 'package:rabbit_pdv/core/widgets/app_brand.dart';
@@ -12,7 +14,6 @@ import 'package:rabbit_pdv/features/fiscal/domain/fiscal_permissoes.dart';
 import 'package:rabbit_pdv/features/fiscal/presentation/notas_fiscais_menu.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/caixa_session_controller.dart';
 import 'package:rabbit_pdv/features/pdv/presentation/controllers/ui_controllers.dart';
-import 'package:rabbit_pdv/features/pedidos_delivery/presentation/delivery_page.dart';
 
 class Topbar extends StatelessWidget {
   final ClockController clock;
@@ -111,11 +112,18 @@ class _ContextoPosto extends StatelessWidget {
   }
 }
 
-/// Ponto de entrada do workspace de delivery. Visível se o operador puder criar
-/// OU ver pedidos (átomos lidos independentemente do token — nunca inferir um
-/// do outro). O gate por-aba dentro da tela decide o que ele realmente vê.
+/// Abre o delivery no navegador: ele existe só no ERP web. Visível para quem
+/// pode ver pedidos, a mesma regra do menu "Pedidos" de lá.
 class _DeliveryButton extends StatelessWidget {
   const _DeliveryButton();
+
+  Future<void> _abrir(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final resultado = await ErpWeb.abrirDelivery();
+    if (resultado case Err(:final failure)) {
+      messenger.showSnackBar(SnackBar(content: Text(failure.message)));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,23 +131,17 @@ class _DeliveryButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        final podeCriar = session.temPermissao('sls.order.create');
         final podeVer =
             session.temPermissao('sls.order.view_own') ||
             session.temPermissao('sls.order.view_all');
-        if (!podeCriar && !podeVer) return const SizedBox.shrink();
+        if (!podeVer) return const SizedBox.shrink();
 
         final c = context.colors;
         return Tooltip(
-          message: 'Delivery',
+          message: 'Abrir o delivery no navegador',
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () => showDeliveryDialog(
-              context,
-              podeCriar: podeCriar,
-              podeVer: podeVer,
-              defaultWarehouseId: session.defaultWarehouseId,
-            ),
+            onTap: () => _abrir(context),
             child: Container(
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -159,6 +161,8 @@ class _DeliveryButton extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  Icon(LucideIcons.externalLink, size: 13, color: c.accentInk),
                 ],
               ),
             ),

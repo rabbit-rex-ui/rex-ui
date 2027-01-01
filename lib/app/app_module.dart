@@ -99,18 +99,35 @@ class AppModule extends Module {
 
   @override
   void routes(RouteManager r) {
-    r.child('/', child: (_) => const LoginPage());
+    // Toda rota usa noTransition: a transição padrão do Modular 6.4.1 lê o
+    // Theme do Material antigo do SDK, que não existe na árvore do material_ui
+    // (cairia no tema claro padrão, com um clarão ao navegar no tema escuro).
+    r.child(
+      '/',
+      child: (_) => const LoginPage(),
+      transition: TransitionType.noTransition,
+    );
     r.child(
       '/trocar-senha/',
       child: (_) => const TrocarSenhaPage(),
+      transition: TransitionType.noTransition,
       guards: [AuthGuard()], // precisa de token (login já o salvou)
     );
     r.module('/pdv', module: PdvModule());
     r.child(
       '/provisionar-terminal/',
       child: (_) => const ProvisionarTerminalPage(),
+      transition: TransitionType.noTransition,
     );
-    r.child('/ativar-terminal/', child: (_) => const AtivarTerminalPage());
-    r.child('/definir-senha/', child: (_) => const DefinirSenhaPage());
+    r.child(
+      '/ativar-terminal/',
+      child: (_) => const AtivarTerminalPage(),
+      transition: TransitionType.noTransition,
+    );
+    r.child(
+      '/definir-senha/',
+      child: (_) => const DefinirSenhaPage(),
+      transition: TransitionType.noTransition,
+    );
   }
 }

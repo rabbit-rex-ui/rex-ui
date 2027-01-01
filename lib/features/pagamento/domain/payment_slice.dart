@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:rabbit_pdv/domain/enums/metodo_pagamento.dart';
 
 /// Uma forma de pagamento dentro do checkout (Passo B). Cada slice vira um

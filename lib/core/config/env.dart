@@ -4,6 +4,14 @@ abstract final class Env {
     defaultValue: 'http://localhost:8080',
   );
 
+  /// Endereço do ERP web (`rex-web`), sem caminho. O botão "Delivery" abre os
+  /// pedidos nele. Em release é obrigatório informar, com `https`
+  /// (ver `ErpWeb`). O padrão é o `rex-web` em dev com `--web-port 5000`.
+  static const erpWebUrl = String.fromEnvironment(
+    'ERP_WEB_URL',
+    defaultValue: 'http://localhost:5000',
+  );
+
   /// Caminho do `root_ca.crt` da CA de **desenvolvimento** da infra (ex.:
   /// `C:\ETC\D\rex-stepca\out\root_ca.crt`). Vazio = só as raízes do
   /// Windows. Aceito só em debug/profile: o build de release se recusa a subir

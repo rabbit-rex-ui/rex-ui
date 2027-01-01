@@ -18,8 +18,10 @@ dependencies:
   qr_flutter: ^4.1.0
 
   # DI + módulos. Usado apenas como container, sem acoplar controllers a ele.
-  # Segurado na 6.x: a 7.0 é uma reescrita completa (sem a fachada Modular).
-  flutter_modular: ^6.4.1
+  # Versão exata, sem "^": a 7.0 é uma reescrita completa (sem a fachada
+  # Modular), e a 6.4.1 ainda usa o Material antigo do SDK por dentro. As
+  # rotas usam noTransition por isso; reler o código antes de atualizar.
+  flutter_modular: 6.4.1
 
   # HTTP. Interceptors para auth, retry e logging.
   dio: ^5.11.1
@@ -34,6 +36,9 @@ dependencies:
 
   # Diretórios canônicos por plataforma (logs, dados, cache).
   path_provider: ^2.1.6
+
+  # Material fora do SDK (Flutter 3.50+). Não importar flutter/material.dart.
+  material_ui: ^1.14.0
 
   # Iconografia stroke-pure que casa com o design.
   lucide_icons_flutter: ^3.1.25
